@@ -551,8 +551,11 @@ class ApiClient {
     return await this.request<any[]>('/payments/gateway-log/');
   }
 
-  async getStaffCatalogSales(staffId?: number | string) {
-    const q = staffId ? `?staff_id=${staffId}` : '';
+  async getStaffCatalogSales(staffId?: number | string, mine?: boolean) {
+    const params = new URLSearchParams();
+    if (staffId) params.set('staff_id', String(staffId));
+    if (mine) params.set('mine', '1');
+    const q = params.toString() ? `?${params.toString()}` : '';
     return await this.request<{
       sales: any[];
       count: number;
@@ -800,6 +803,13 @@ class ApiClient {
   async toggleProductFeatured(slug: string) {
     await this.ensureAdminToken();
     return this.request<any>(`/catalog/products/${slug}/toggle-featured/`, {
+      method: 'POST',
+    });
+  }
+
+  async pushProductToPortfolio(slug: string) {
+    await this.ensureAdminToken();
+    return this.request<any>(`/catalog/products/${slug}/push-to-portfolio/`, {
       method: 'POST',
     });
   }
@@ -1155,6 +1165,14 @@ class ApiClient {
     return this.request<any>(`/custom-requests/${requestId}/admin-update/`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    });
+  }
+
+  async setCustomRequestAdvancePercentage(requestId: number | string, advance_payment_percentage: number) {
+    await this.ensureAdminToken();
+    return this.request<any>(`/custom-requests/${requestId}/set-advance-percentage/`, {
+      method: 'POST',
+      body: JSON.stringify({ advance_payment_percentage }),
     });
   }
 
@@ -1943,6 +1961,33 @@ class ApiClient {
     if (Array.isArray(res)) return res;
     if (res && Array.isArray(res.results)) return res.results;
     return [];
+  }
+
+  async submitTestimonial(payload: {
+    name: string;
+    role_or_company?: string;
+    quote: string;
+    rating: number;
+    project_type?: string;
+  }): Promise<any> {
+    return this.request<any>('/testimonials/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async toggleTestimonialApprove(id: number): Promise<any> {
+    await this.ensureAdminToken();
+    return this.request<any>(`/testimonials/${id}/toggle-approve/`, {
+      method: 'POST',
+    });
+  }
+
+  async deleteTestimonial(id: number): Promise<any> {
+    await this.ensureAdminToken();
+    return this.request<any>(`/testimonials/${id}/`, {
+      method: 'DELETE',
+    });
   }
 
   async getFaqs(category?: string): Promise<any[]> {

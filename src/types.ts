@@ -160,6 +160,7 @@ export interface StaffMember {
   jobsCompleted: number;
   rating: number;
   totalEarnings: number;
+  monthlyEarnings?: number;
   dateJoined?: string;
   bio?: string;
   registrationDetails?: StaffRegistrationDetails;
@@ -566,6 +567,7 @@ export interface StaffEarningsRecord {
   notes?: string;
   settledAt?: string;
   pdfUrl?: string;
+  entrySource?: 'custom_order' | 'storefront_sale';
 }
 
 export interface WaxSealState {

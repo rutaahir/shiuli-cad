@@ -30,19 +30,28 @@ import { StaffNotificationsTab } from '../components/staff/StaffNotificationsTab
 
 const round2 = (num: number): number => Math.round(num * 100) / 100;
 
-const DEFAULT_STAFF_FALLBACK: StaffMember = {
-  id: 'STF-102',
-  name: 'Harshil Shah',
-  email: 'shahharshil3103@gmail.com',
-  phone: '+91 95747 87098',
-  avatar: '/unsplash-img/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80',
-  role: 'Master CAD Modeler & Gemologist',
+const parseAmountUSD = (usdVal: any, rawVal: any): number => {
+  if (typeof usdVal === 'number' && !isNaN(usdVal)) return round2(usdVal);
+  const raw = parseFloat(String(rawVal ?? '0')) || 0;
+  if (raw <= 0) return 0;
+  return raw > 500 ? round2(raw / 86.85) : round2(raw);
+};
+
+const EMPTY_STAFF_FALLBACK: StaffMember = {
+  id: 'STF-0',
+  name: 'CAD Craftsman',
+  email: '',
+  phone: '',
+  avatar: '',
+  role: 'Jewellery CAD Specialist',
   status: 'active',
-  maxJobLimit: 5,
+  maxJobLimit: 2,
   currentLoad: 0,
-  jobsCompleted: 42,
-  rating: 4.96,
-  totalEarnings: 3850,
+  jobsCompleted: 0,
+  rating: 0,
+  totalEarnings: 0,
+  monthlyEarnings: 0,
+  bio: '',
   activeJobs: [],
 };
 
@@ -76,7 +85,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
     }
   };
 
-  // Core State from appStore (Persisted!)
+  // Core State from session (with blank avatar if not uploaded)
   const [staff, setStaff] = useState<StaffMember>(() => {
     const saved = localStorage.getItem('shiuli_user');
     if (saved) {
@@ -84,19 +93,23 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
         const u = JSON.parse(saved);
         if (u) {
           const fullName = `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.username;
+          const rawRating = u.staff_profile?.rating_average;
+          const parsedRating = rawRating !== undefined && rawRating !== null && rawRating !== '' ? parseFloat(String(rawRating)) : 0;
           return {
-            id: `STF-${u.id || '102'}`,
-            name: fullName || 'Harshil Shah',
-            email: u.email || 'shahharshil313@gmail.com',
-            phone: u.phone_number || '+91 98201 44829',
-            avatar: u.profile_photo || DEFAULT_STAFF_FALLBACK.avatar,
-            role: u.staff_profile?.specialty_tags || 'MatrixGold Specialist',
+            id: `STF-${u.id || '0'}`,
+            name: fullName || 'CAD Craftsman',
+            email: u.email || '',
+            phone: u.phone_number || '',
+            avatar: u.profile_photo || '',
+            role: u.staff_profile?.specialty_tags || 'Jewellery CAD Specialist',
             status: u.is_active_staff !== false ? 'active' : 'inactive',
-            maxJobLimit: u.staff_profile?.max_concurrent_jobs || 3,
+            maxJobLimit: u.staff_profile?.max_concurrent_jobs || 2,
             currentLoad: 0,
-            jobsCompleted: u.staff_profile?.total_jobs_completed || 0,
-            rating: parseFloat(u.staff_profile?.rating_average || '5.0') || 5.0,
+            jobsCompleted: u.staff_profile?.total_jobs_completed ?? 0,
+            rating: isNaN(parsedRating) ? 0 : parsedRating,
             totalEarnings: 0,
+            monthlyEarnings: 0,
+            bio: u.staff_profile?.bio || '',
             activeJobs: [],
           };
         }
@@ -104,7 +117,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
         console.warn('Failed to parse shiuli_user:', e);
       }
     }
-    return DEFAULT_STAFF_FALLBACK;
+    return EMPTY_STAFF_FALLBACK;
   });
 
   // Re-sync staff identity whenever user session changes
@@ -112,18 +125,22 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
     if (user) {
       const fullName = `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username;
       const isStaffOrAdmin = user.role === 'staff' || user.role === 'admin' || user.is_staff || user.is_superuser;
+      const sp = (user as any).staff_profile;
+      const rawRating = sp?.rating_average;
+      const parsedRating = rawRating !== undefined && rawRating !== null && rawRating !== '' ? parseFloat(String(rawRating)) : undefined;
       setStaff((prev) => ({
         ...prev,
-        id: `STF-${user.id || '102'}`,
+        id: `STF-${user.id || '0'}`,
         name: fullName || prev.name,
         email: user.email || prev.email,
-        phone: user.phone_number || prev.phone,
-        avatar: user.profile_photo || prev.avatar,
-        role: (user as any).staff_profile?.specialty_tags || prev.role,
+        phone: user.phone_number ?? prev.phone,
+        avatar: user.profile_photo || '',
+        role: sp?.specialty_tags || prev.role,
+        bio: sp?.bio ?? prev.bio,
         status: (user as any).is_active_staff !== false ? 'active' : 'inactive',
-        maxJobLimit: (user as any).staff_profile?.max_concurrent_jobs || prev.maxJobLimit || 3,
-        jobsCompleted: (user as any).staff_profile?.total_jobs_completed || prev.jobsCompleted,
-        rating: parseFloat((user as any).staff_profile?.rating_average || '5.0') || prev.rating,
+        maxJobLimit: sp?.max_concurrent_jobs || prev.maxJobLimit || 2,
+        jobsCompleted: sp?.total_jobs_completed !== undefined ? sp.total_jobs_completed : prev.jobsCompleted,
+        rating: parsedRating !== undefined && !isNaN(parsedRating) ? parsedRating : prev.rating,
       }));
       if (isStaffOrAdmin) {
         setAuthWarning(null);
@@ -135,9 +152,53 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
   const [activeJobs, setActiveJobs] = useState<StaffActiveJob[]>([]);
   const [loadingActiveJobs, setLoadingActiveJobs] = useState<boolean>(true);
   const [submissions, setSubmissions] = useState<StaffSubmission[]>(() => appStore.getSubmissions());
-  const [earnings, setEarnings] = useState<StaffEarningsRecord[]>([]);
+  const [settlementEarnings, setSettlementEarnings] = useState<StaffEarningsRecord[]>([]);
+  const [storefrontEarnings, setStorefrontEarnings] = useState<StaffEarningsRecord[]>([]);
+  const [completedOrdersFromApi, setCompletedOrdersFromApi] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
-  const [avgTurnaroundHours, setAvgTurnaroundHours] = useState<number>(24.0);
+  const [avgTurnaroundHours, setAvgTurnaroundHours] = useState<number>(0);
+
+  // Unified, race-condition-free earnings ledger merging Settlements + un-settled Completed Orders + Storefront Sales
+  const earnings = React.useMemo<StaffEarningsRecord[]>(() => {
+    const settlementOrderNums = new Set(settlementEarnings.map((s) => s.orderNumber));
+    const missingOrderEarnings: StaffEarningsRecord[] = completedOrdersFromApi
+      .filter((cord: any) => {
+        const ordNum = cord.order_type === 'file_edit' ? `FE-ORD-${cord.id}` : `ORD-${cord.id}`;
+        return !settlementOrderNums.has(ordNum) && !settlementOrderNums.has(`ORD-${cord.id}`);
+      })
+      .map((cord: any) => {
+        const total = parseFloat(cord.total_price || '0');
+        const payout = parseAmountUSD(
+          cord.staff_payout_price_usd,
+          cord.staff_payout_price ?? (total ? total * ((100 - Number(cord.admin_commission_percentage ?? 20)) / 100) : 0)
+        );
+        const req = cord.custom_request;
+        const fe = cord.file_edit_request;
+        const title = fe?.original_file_name
+          ? `CAD Modification: ${fe.original_file_name}`
+          : req?.category_name
+          ? `Bespoke ${req.category_name}`
+          : `Custom Design #${cord.id}`;
+        const rawDt = cord.handed_over_at || cord.updated_at || cord.created_at;
+        const dateStr = rawDt
+          ? new Date(rawDt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+          : 'Recent';
+
+        return {
+          id: `ORD-${cord.id}`,
+          orderNumber: cord.order_type === 'file_edit' ? `FE-ORD-${cord.id}` : `ORD-${cord.id}`,
+          title,
+          completedDate: dateStr,
+          amount: payout,
+          amountPaid: 0,
+          balanceDue: payout,
+          status: 'Pending Settlement' as const,
+          entrySource: 'custom_order' as const,
+        };
+      });
+
+    return [...settlementEarnings, ...missingOrderEarnings, ...storefrontEarnings];
+  }, [settlementEarnings, completedOrdersFromApi, storefrontEarnings]);
 
   // Wax-Seal Animation Overlay state
   const [waxSeal, setWaxSeal] = useState<WaxSealState>({
@@ -427,6 +488,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
         });
 
         setActiveJobs(mappedActive);
+        setCompletedOrdersFromApi(completedOrders);
         setStaff((prev) => ({
           ...prev,
           currentLoad: mappedActive.length,
@@ -446,27 +508,16 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
           if (list.length > 0) {
             const avg = list.reduce((a, b) => a + b, 0) / list.length;
             setAvgTurnaroundHours(Math.round(avg * 10) / 10);
+          } else {
+            setAvgTurnaroundHours(0);
           }
-
-          const mappedEarnings: StaffEarningsRecord[] = completedOrders.map((cord: any) => {
-            const total = parseFloat(cord.total_price || '200');
-            const payout = Number(cord.staff_payout_price_usd ?? (cord.staff_payout_price ? (Number(cord.staff_payout_price) > 500 ? Number(cord.staff_payout_price) / 86.85 : Number(cord.staff_payout_price)) : (total ? (total > 500 ? (total * 0.8) / 86.85 : total * 0.8) : 0)));
-            const req = cord.custom_request;
-            const fe = cord.file_edit_request;
-            const title = fe?.original_file_name ? `CAD Modification: ${fe.original_file_name}` : req?.category_name ? `Bespoke ${req.category_name}` : `Custom Design #${cord.id}`;
-            const dateStr = cord.handed_over_at ? new Date(cord.handed_over_at).toISOString().split('T')[0] : (cord.updated_at ? new Date(cord.updated_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
-
-            return {
-              id: `EARN-ORD-${cord.id}`,
-              orderNumber: cord.order_type === 'file_edit' ? `FE-ORD-${cord.id}` : `ORD-${cord.id}`,
-              title: title,
-              completedDate: dateStr,
-              amount: payout,
-              status: cord.balance_paid ? 'Settled & Paid' : 'Pending Settlement',
-            };
-          });
-          setEarnings(mappedEarnings);
+        } else {
+          setAvgTurnaroundHours(0);
         }
+      } else {
+        setActiveJobs([]);
+        setCompletedOrdersFromApi([]);
+        setAvgTurnaroundHours(0);
       }
     } catch (e) {
       console.warn('Failed to fetch my active jobs:', e);
@@ -484,17 +535,26 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
       const dash: any = await api.request('/staff/me/dashboard/');
       if (dash) {
         setAuthWarning(null);
-        if (dash.avg_turnaround_hours) {
-          setAvgTurnaroundHours(Number(dash.avg_turnaround_hours));
+        if (typeof dash.avg_turnaround_hours === 'number') {
+          setAvgTurnaroundHours(dash.avg_turnaround_hours);
         }
+        const rawRating = dash.user?.rating_average;
+        const parsedRating = rawRating !== undefined && rawRating !== null && rawRating !== '' ? parseFloat(String(rawRating)) : undefined;
         setStaff((prev) => ({
           ...prev,
+          id: dash.user?.id ? `STF-${dash.user.id}` : prev.id,
           name: `${dash.user?.first_name || ''} ${dash.user?.last_name || ''}`.trim() || dash.user?.username || prev.name,
           email: dash.user?.email || prev.email,
-          maxJobLimit: dash.max_concurrent_jobs || prev.maxJobLimit || 3,
+          phone: dash.user?.phone_number ?? prev.phone,
+          avatar: dash.user?.profile_photo || '',
+          role: dash.user?.specialty_tags || prev.role,
+          bio: dash.user?.bio ?? prev.bio,
+          maxJobLimit: dash.max_concurrent_jobs || prev.maxJobLimit || 2,
           currentLoad: dash.active_jobs_count ?? prev.currentLoad,
           jobsCompleted: dash.total_completed !== undefined ? dash.total_completed : prev.jobsCompleted,
-          rating: dash.user?.rating_average ? parseFloat(dash.user.rating_average) : prev.rating,
+          rating: parsedRating !== undefined && !isNaN(parsedRating) ? parsedRating : prev.rating,
+          totalEarnings: typeof dash.lifetime_earnings_usd === 'number' ? round2(dash.lifetime_earnings_usd) : prev.totalEarnings,
+          monthlyEarnings: typeof dash.monthly_earnings_usd === 'number' ? round2(dash.monthly_earnings_usd) : prev.monthlyEarnings,
         }));
       }
     } catch (e: any) {
@@ -516,10 +576,10 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
   const fetchSettlements = async () => {
     setLoadingEarnings(true);
     try {
-      // 1. Fetch custom order settlements
+      // 1. Fetch custom order settlements scoped to logged-in craftsman
       let mappedCustomOrders: StaffEarningsRecord[] = [];
       try {
-        const res = await api.request<any>('/settlements/');
+        const res = await api.request<any>('/settlements/?mine=1');
         const ensureArray = (r: any) => {
           if (Array.isArray(r)) return r;
           if (r && Array.isArray(r.results)) return r.results;
@@ -527,12 +587,17 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
         };
         const list = ensureArray(res);
         mappedCustomOrders = list.map((st: any) => {
-          const totalAmt = typeof st.amount_usd === 'number' ? st.amount_usd : round2(parseFloat(st.amount || '0') / 86.85);
-          const paidAmt = typeof st.amount_paid_usd === 'number' ? st.amount_paid_usd : round2(parseFloat(st.amount_paid || '0') / 86.85);
+          const totalAmt = parseAmountUSD(st.amount_usd, st.amount);
+          const paidAmt = parseAmountUSD(st.amount_paid_usd, st.amount_paid);
+          const balDue = typeof st.balance_due_usd === 'number'
+            ? round2(st.balance_due_usd)
+            : typeof st.balance_due === 'number' && st.balance_due <= totalAmt
+            ? round2(st.balance_due)
+            : Math.max(0, round2(totalAmt - paidAmt));
           const isSettled = st.status === 'processed' || (paidAmt >= totalAmt && totalAmt > 0);
           const isPartial = st.status === 'partial' || (paidAmt > 0 && paidAmt < totalAmt);
 
-          let displayStatus: 'Settled' | 'Pending Settlement' | 'Partially Settled' = isSettled
+          const displayStatus: 'Settled' | 'Pending Settlement' | 'Partially Settled' = isSettled
             ? 'Settled'
             : isPartial
             ? 'Partially Settled'
@@ -545,55 +610,71 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
             completedDate: st.created_at || (st.processed_at ? new Date(st.processed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Recent'),
             amount: totalAmt,
             amountPaid: paidAmt,
-            balanceDue: typeof st.balance_due === 'number' ? st.balance_due : Math.max(0, totalAmt - paidAmt),
+            balanceDue: balDue,
             status: displayStatus,
             settlementRef: st.transaction_ref || undefined,
             paymentMethod: st.payment_method || 'bank_transfer',
             notes: st.notes || '',
             settledAt: st.processed_at ? new Date(st.processed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : undefined,
+            entrySource: 'custom_order',
           };
         });
       } catch (err) {
         console.warn('Failed to fetch custom order settlements:', err);
       }
 
-      // 2. Fetch staff-uploaded Ready CAD Storefront sales (80% Staff Payout / 20% Admin Studio Fee)
+      // 2. Fetch staff-uploaded Ready CAD Storefront sales with dynamic commission split
       let mappedStoreSales: StaffEarningsRecord[] = [];
       try {
-        const catRes = await api.getStaffCatalogSales();
+        const catRes = await api.getStaffCatalogSales(undefined, true);
         const salesList = Array.isArray(catRes?.sales) ? catRes.sales : [];
         mappedStoreSales = salesList.map((s: any) => {
           const earned = Number(s.staff_earned_usd || 0);
           const gross = Number(s.gross_price_usd || 0);
           const adminFee = Number(s.admin_fee_usd || 0);
+          const staffPct = s.staff_share_pct ?? 80;
+          const adminPct = s.admin_fee_pct ?? 20;
           return {
             id: `CAT-${s.purchase_ref || s.purchase_id}`,
             orderNumber: s.purchase_ref || `PUR-${s.purchase_id}`,
             title: `Storefront CAD Sale: ${s.product_title} (${s.license_type})`,
             completedDate: s.purchased_at || 'Recent',
-            amount: earned,
-            amountPaid: earned,
+            amount: round2(earned),
+            amountPaid: round2(earned),
             balanceDue: 0,
             status: 'Settled' as const,
             settlementRef: s.purchase_ref || `PUR-${s.purchase_id}`,
             paymentMethod: s.payment_method || 'upi',
-            notes: `Storefront Sale: $${gross.toFixed(2)} total price • You received 80% ($${earned.toFixed(2)}) • Admin 20% platform fee ($${adminFee.toFixed(2)}) • Buyer: ${s.buyer_name}`,
+            notes: `Storefront Sale: $${gross.toFixed(2)} total price • You received ${staffPct}% ($${earned.toFixed(2)}) • Admin ${adminPct}% platform fee ($${adminFee.toFixed(2)}) • Buyer: ${s.buyer_name}`,
             settledAt: s.purchased_at,
+            entrySource: 'storefront_sale',
           };
         });
       } catch (catErr) {
         console.warn('Failed to fetch staff storefront sales:', catErr);
       }
 
-      const combinedEarnings = [...mappedCustomOrders, ...mappedStoreSales];
-      setEarnings(combinedEarnings);
+      setSettlementEarnings(mappedCustomOrders);
+      setStorefrontEarnings(mappedStoreSales);
 
-      // Compute total lifetime earnings & update staff object dynamically!
-      const totalLifetime = combinedEarnings.reduce((acc, it) => acc + (it.amount || 0), 0);
+      // Compute lifetime & current-month earnings from combined records
+      const now = new Date();
+      const combined = [...mappedCustomOrders, ...mappedStoreSales];
+      const totalLifetime = combined.reduce((acc, it) => acc + (it.amount || 0), 0);
+      const totalMonth = combined.reduce((acc, it) => {
+        const dt = it.settledAt || it.completedDate;
+        if (!dt) return acc;
+        const parsed = new Date(dt);
+        if (!isNaN(parsed.getTime()) && parsed.getFullYear() === now.getFullYear() && parsed.getMonth() === now.getMonth()) {
+          return acc + (it.amount || 0);
+        }
+        return acc;
+      }, 0);
+
       setStaff((prev) => ({
         ...prev,
         totalEarnings: round2(totalLifetime),
-        jobsCompleted: Math.max(prev.jobsCompleted, combinedEarnings.length),
+        monthlyEarnings: round2(totalMonth),
       }));
     } catch (e) {
       console.warn('Failed to fetch staff settlements/earnings:', e);
@@ -650,40 +731,20 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
     appStore.saveActiveJobs(updatedActive);
   };
 
-  // Action 4: Submit Deliverables & Complete Job
+  // Action 4: Submit Deliverables for Admin QC Review & Sync Workbench
   const handleCompleteJob = (jobId: string) => {
     const targetJob = activeJobs.find((j) => j.id === jobId);
     if (!targetJob) return;
 
-    // Remove from active jobs
-    const updatedActive = activeJobs.filter((j) => j.id !== jobId);
-    setActiveJobs(updatedActive);
-    appStore.saveActiveJobs(updatedActive);
+    fetchMyActiveJobs();
+    fetchStaffDashboard();
+    fetchSettlements();
 
-    // Update staff load & jobs completed
-    setStaff((prev) => ({
-      ...prev,
-      currentLoad: Math.max(0, prev.currentLoad - 1),
-      jobsCompleted: prev.jobsCompleted + 1,
-      totalEarnings: prev.totalEarnings + targetJob.payoutAmount,
-    }));
-
-    // Add to earnings history
-    const newEarnRecord: StaffEarningsRecord = {
-      id: `EARN-${Date.now().toString().slice(-4)}`,
-      orderNumber: targetJob.orderNumber,
-      title: targetJob.title,
-      completedDate: new Date().toISOString().split('T')[0],
-      amount: targetJob.payoutAmount,
-      status: 'Pending Settlement',
-    };
-    setEarnings((prev) => [newEarnRecord, ...prev]);
-
-    // Trigger Completion Wax-Seal Ceremony
+    // Trigger Submission Wax-Seal Ceremony
     setWaxSeal({
       active: true,
-      title: 'SEAL OF COMPLETION',
-      subtitle: `CAD Deliverables for "${targetJob.title}" have been officially delivered to Super Admin. Your workbench slot is now open!`,
+      title: 'SUBMITTED FOR ADMIN QC',
+      subtitle: `CAD Deliverables for "${targetJob.title}" have been submitted for Studio Quality Control review.`,
       onComplete: () => {
         handleTabChange('workbench');
       },

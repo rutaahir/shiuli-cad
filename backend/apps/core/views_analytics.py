@@ -19,58 +19,127 @@ class AnalyticsSummaryView(APIView):
         now = timezone.now()
 
         try:
-            # 1. Total Verified Revenue Calculation (Audited cash received in bank/UPI)
+            from apps.custom_orders.services import cleanup_expired_unpaid_custom_orders
+            try:
+                cleanup_expired_unpaid_custom_orders()
+            except Exception:
+                pass
+
+            # 1. Total Verified Revenue & Admin Net Income Calculation (normalized USD & INR)
             from apps.payments.models import Payment, Settlement
-            verified_payments_revenue = Payment.objects.filter(
-                status=Payment.Status.SUCCESS
-            ).aggregate(total=Sum('amount'))['total'] or 0.0
+            USD_TO_INR_RATE = 86.85
 
-            purchases_revenue = Purchase.objects.filter(
-                status=Purchase.Status.PAID
-            ).aggregate(total=Sum('price_paid'))['total'] or 0.0
+            def _to_usd_inr(val, currency=None):
+                f = float(val or 0.0)
+                if f <= 0:
+                    return 0.0, 0.0
+                curr = (currency or '').upper()
+                if curr == 'USD' or (curr != 'INR' and f <= 500):
+                    return round(f, 2), round(f * USD_TO_INR_RATE, 2)
+                return round(f / USD_TO_INR_RATE, 2), round(f, 2)
 
-            completed_orders_revenue = float(verified_payments_revenue)
+            verified_payments_usd = 0.0
+            verified_payments_inr = 0.0
+            verified_admin_custom_usd = 0.0
+            for pay in Payment.objects.filter(status=Payment.Status.SUCCESS).select_related('order'):
+                if pay.order and getattr(pay.order, 'is_deleted', False):
+                    continue
+                curr = getattr(pay.order, 'currency', None) if pay.order else None
+                u, r = _to_usd_inr(pay.amount, curr)
+                verified_payments_usd += u
+                verified_payments_inr += r
+                comm_pct = float(pay.order.admin_commission_percentage if (pay.order and pay.order.admin_commission_percentage is not None) else 20.0)
+                verified_admin_custom_usd += u * (comm_pct / 100.0)
+
+            purchases_paid_usd = 0.0
+            purchases_paid_inr = 0.0
+            verified_admin_store_usd = 0.0
+            for pur in Purchase.objects.filter(status=Purchase.Status.PAID).select_related('product', 'product__uploaded_by'):
+                if pur.original_price_usd and float(pur.original_price_usd) > 0:
+                    u = round(float(pur.original_price_usd), 2)
+                    r = round(u * USD_TO_INR_RATE, 2)
+                else:
+                    u, r = _to_usd_inr(pur.price_paid, pur.currency)
+                purchases_paid_usd += u
+                purchases_paid_inr += r
+                uploader = pur.product.uploaded_by if pur.product else None
+                is_staff_prod = bool(uploader and getattr(uploader, 'role', None) == 'staff')
+                if is_staff_prod:
+                    c_rate = float(pur.product.commission_rate if (pur.product and pur.product.commission_rate is not None) else 20.0)
+                    verified_admin_store_usd += u * (c_rate / 100.0)
+                else:
+                    verified_admin_store_usd += u
+
+            completed_orders_revenue = round(verified_payments_inr, 2)
             file_edits_revenue = 0.0
 
-            total_revenue = round(float(verified_payments_revenue) + float(purchases_revenue), 2)
-            total_revenue_inr = int(round(total_revenue))
-            total_revenue_usd = round(total_revenue / 86.85, 2)
+            total_revenue_usd = round(verified_payments_usd + purchases_paid_usd, 2)
+            total_revenue_inr = int(round(verified_payments_inr + purchases_paid_inr))
+            total_revenue = float(total_revenue_inr)
+            verified_admin_income_usd = round(verified_admin_custom_usd + verified_admin_store_usd, 2)
+            verified_admin_income_inr = int(round(verified_admin_income_usd * USD_TO_INR_RATE))
 
-            # Gross Inflow Calculation (Total contract & booking value across all custom orders, store purchases, and file edits)
-            orders_gross = Order.objects.filter(is_deleted=False).aggregate(total=Sum('total_price'))['total'] or 0.0
-            purchases_gross = Purchase.objects.exclude(status=Purchase.Status.FAILED).aggregate(total=Sum('price_paid'))['total'] or 0.0
-            gross_revenue = round(float(orders_gross) + float(purchases_gross), 2)
-            gross_revenue_inr = int(round(gross_revenue))
-            gross_revenue_usd = round(gross_revenue / 86.85, 2)
+            # Gross Active Contract Value (Excludes unpaid awaiting-payment custom orders)
+            paid_or_active_orders = Order.objects.filter(is_deleted=False).exclude(
+                order_type=Order.OrderType.CUSTOM,
+                status=Order.Status.AWAITING_PAYMENT,
+                advance_paid=False,
+                balance_paid=False,
+            )
+            orders_gross_usd = 0.0
+            orders_gross_inr = 0.0
+            for ord_obj in paid_or_active_orders:
+                u, r = _to_usd_inr(ord_obj.total_price, ord_obj.currency)
+                orders_gross_usd += u
+                orders_gross_inr += r
 
-            # Pending Client Payments (Awaiting admin verification)
-            pending_payments = Payment.objects.filter(status=Payment.Status.PENDING).aggregate(total=Sum('amount'))['total'] or 0.0
-            pending_purchases = Purchase.objects.filter(status=Purchase.Status.PENDING).aggregate(total=Sum('price_paid'))['total'] or 0.0
-            pending_revenue = round(float(pending_payments) + float(pending_purchases), 2)
+            purchases_gross_usd = purchases_paid_usd
+            purchases_gross_inr = purchases_paid_inr
+            gross_revenue_usd = round(orders_gross_usd + purchases_gross_usd, 2)
+            gross_revenue_inr = int(round(orders_gross_inr + purchases_gross_inr))
+            gross_revenue = float(gross_revenue_inr)
+
+            # Pending Client Payments (Submitted proofs awaiting admin verification)
+            pending_payments_inr = 0.0
+            for pay in Payment.objects.filter(status=Payment.Status.PENDING).select_related('order'):
+                if pay.order and getattr(pay.order, 'is_deleted', False):
+                    continue
+                _, r = _to_usd_inr(pay.amount, getattr(pay.order, 'currency', None) if pay.order else None)
+                pending_payments_inr += r
+            pending_purchases_inr = 0.0
+            for pur in Purchase.objects.filter(status=Purchase.Status.PENDING):
+                _, r = _to_usd_inr(pur.price_paid, pur.currency)
+                pending_purchases_inr += r
+            pending_revenue = round(pending_payments_inr + pending_purchases_inr, 2)
             pending_revenue_inr = int(round(pending_revenue))
 
-            # Artisan Labor Committed & Settled Payouts
-            settlements_committed = Settlement.objects.aggregate(total=Sum('amount'))['total'] or 0.0
-            settlements_paid = Settlement.objects.aggregate(total=Sum('amount_paid'))['total'] or 0.0
-            artisan_labor_committed = float(settlements_committed)
-            artisan_labor_settled = float(settlements_paid)
-            artisan_labor_due = max(0.0, artisan_labor_committed - artisan_labor_settled)
+            # Artisan Labor Committed & Settled Payouts (INR equivalent)
+            settlements_committed_usd = 0.0
+            settlements_paid_usd = 0.0
+            for stl in Settlement.objects.select_related('order').all():
+                curr = getattr(stl.order, 'currency', None) if stl.order else None
+                u_amt, _ = _to_usd_inr(stl.amount, curr)
+                u_paid, _ = _to_usd_inr(stl.amount_paid, curr)
+                settlements_committed_usd += u_amt
+                settlements_paid_usd += u_paid
+            artisan_labor_committed = round(settlements_committed_usd * USD_TO_INR_RATE, 2)
+            artisan_labor_settled = round(settlements_paid_usd * USD_TO_INR_RATE, 2)
+            artisan_labor_due = max(0.0, round(artisan_labor_committed - artisan_labor_settled, 2))
 
-            # Net Studio Retained Profit & Margin
-            net_studio_profit = max(0.0, round(float(gross_revenue) - artisan_labor_committed, 2))
-            profit_margin_percent = round((net_studio_profit / float(gross_revenue)) * 100) if gross_revenue > 0 else 100
+            # Net Studio Retained Profit & Margin (Strictly from Verified Paid Collections)
+            net_studio_profit = float(verified_admin_income_inr)
+            profit_margin_percent = round((verified_admin_income_usd / total_revenue_usd) * 100) if total_revenue_usd > 0 else 100
 
-            # 2. Total Orders & Active Commissions
-            total_orders_count = Order.objects.filter(is_deleted=False).count() + Purchase.objects.count() + FileEditRequest.objects.count()
+            # 2. Total Orders & Active Commissions (Excludes unpaid awaiting-payment orders)
+            total_orders_count = paid_or_active_orders.count() + Purchase.objects.filter(status=Purchase.Status.PAID).count() + FileEditRequest.objects.count()
             
             active_statuses = [
                 Order.Status.IN_DESIGN,
                 Order.Status.WITH_DESIGNER,
                 Order.Status.PENDING_REVIEW,
                 Order.Status.PREVIEW_READY,
-                Order.Status.AWAITING_PAYMENT,
             ]
-            active_commissions_count = Order.objects.filter(is_deleted=False, status__in=active_statuses).count() + FileEditRequest.objects.filter(status__in=['new', 'quoted', 'negotiating']).count()
+            active_commissions_count = paid_or_active_orders.filter(status__in=active_statuses).count() + FileEditRequest.objects.filter(status__in=['new', 'quoted', 'negotiating']).count()
 
             # 3. Category Breakdown (Orders & Products by Category)
             categories = Category.objects.all()
@@ -167,8 +236,10 @@ class AnalyticsSummaryView(APIView):
                 'artisan_labor_settled': artisan_labor_settled,
                 'artisan_labor_due': artisan_labor_due,
                 'net_studio_profit': net_studio_profit,
+                'verified_admin_income_usd': verified_admin_income_usd,
+                'verified_admin_income_inr': verified_admin_income_inr,
                 'profit_margin_percent': profit_margin_percent,
-                'purchases_revenue': float(purchases_revenue),
+                'purchases_revenue': float(purchases_paid_inr),
                 'completed_orders_revenue': float(completed_orders_revenue),
                 'file_edits_revenue': round(file_edits_revenue, 2),
                 'total_orders_count': total_orders_count,

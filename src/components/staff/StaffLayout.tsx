@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { StaffPortalTab, StaffMember, AdminNotification } from '../../types';
 import { BrandLogo } from '../BrandLogo';
+import { StaffAvatar } from '../common/StaffAvatar';
 import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard,
@@ -171,7 +172,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
           </div>
           <div className="p-4 border-t border-[#E8D7B7] bg-[#FFF9F0]">
             <div className="flex items-center gap-3 p-2 rounded-xl bg-white border border-[#E8D7B7]">
-              <img
+              <StaffAvatar
                 src={staff.avatar}
                 alt={staff.name}
                 className="w-8 h-8 rounded-full object-cover border-2 border-[#D9B66F]"
@@ -297,7 +298,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
 
             {/* Profile Mini Card */}
             <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white border border-[#E8D7B7] shadow-2xs">
-              <img
+              <StaffAvatar
                 src={staff.avatar}
                 alt={staff.name}
                 className="w-8 h-8 rounded-full object-cover border-2 border-[#D9B66F] shrink-0"
@@ -377,12 +378,13 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
               {/* Monthly Earnings Chip */}
               <div
                 onClick={() => onTabChange('earnings')}
+                title={`Lifetime Earnings: $${(staff.totalEarnings || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                 className="hidden md:flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl bg-[#FFF9F0] hover:bg-white border border-[#E8D7B7] hover:border-[#B88732] text-[#17345C] cursor-pointer transition-all shadow-2xs"
               >
                 <Coins className="w-4 h-4 text-[#B88732]" />
                 <div>
                   <div className="text-[9px] uppercase tracking-wider text-[#687386] font-mono font-semibold">Monthly Earnings</div>
-                  <div className="text-xs font-bold text-[#17345C] font-mono">${staff.totalEarnings.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                  <div className="text-xs font-bold text-[#17345C] font-mono">${(staff.monthlyEarnings ?? staff.totalEarnings ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
                 </div>
               </div>
 
@@ -450,7 +452,7 @@ export const StaffLayout: React.FC<StaffLayoutProps> = ({
                 className="flex items-center gap-2 pl-2 cursor-pointer group"
                 title="Open Profile Settings"
               >
-                <img
+                <StaffAvatar
                   src={staff.avatar}
                   alt={staff.name}
                   className="w-8 h-8 rounded-full border-2 border-[#D9B66F] object-cover shadow-2xs group-hover:scale-105 transition-transform"

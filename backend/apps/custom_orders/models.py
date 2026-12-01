@@ -89,6 +89,7 @@ class CustomRequest(models.Model):
         NEGOTIATING = "negotiating", "Negotiating"
         AGREED = "agreed", "Agreed"
         REJECTED = "rejected", "Rejected"
+        EXPIRED = "expired", "Expired (Unpaid > 30 Days)"
 
     class Intent(models.TextChoices):
         QUOTE_ONLY = "quote_only", "Request a Quote"
@@ -150,9 +151,33 @@ class CustomRequest(models.Model):
     timeline = models.CharField(max_length=20, default="standard")
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.NEW)
     agreed_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    advance_payment_percentage = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Admin-configured first/advance payment percentage (1-100). Defaults to PlatformSettings.advance_payment_percentage."
+    )
+    agreed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Timestamp when price quote was agreed; used for 30-day unpaid auto-expiry."
+    )
     admin_commission_percentage = models.DecimalField(max_digits=5, decimal_places=2, default=20.00)
     admin_call_notes = models.TextField(blank=True, default="", help_text="Admin consultation, call discussion notes, and private order information")
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def get_effective_advance_percentage(self):
+        if self.advance_payment_percentage is not None and float(self.advance_payment_percentage) > 0:
+            return min(100.0, max(1.0, float(self.advance_payment_percentage)))
+        try:
+            from apps.staff_management.models import PlatformSettings
+            ps = PlatformSettings.load()
+            if ps and ps.advance_payment_percentage is not None and float(ps.advance_payment_percentage) > 0:
+                return min(100.0, max(1.0, float(ps.advance_payment_percentage)))
+        except Exception:
+            pass
+        return 10.0
 
     def __str__(self):
         return f"Request #{self.id} by {self.client.username} ({self.submission_intent}/{self.status})"

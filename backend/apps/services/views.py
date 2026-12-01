@@ -37,15 +37,40 @@ class ServicePageViewSet(viewsets.ModelViewSet):
 class TestimonialViewSet(viewsets.ModelViewSet):
     queryset = Testimonial.objects.all()
     serializer_class = TestimonialSerializer
-    permission_classes = [IsAdminOrReadOnly]
     pagination_class = None
 
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve', 'create']:
+            return [permissions.AllowAny()]
+        return [IsAdminOrReadOnly()]
+
     def get_queryset(self):
+        user = self.request.user
+        is_admin = bool(user and user.is_authenticated and (getattr(user, 'role', None) == 'admin' or getattr(user, 'is_superuser', False)))
         qs = Testimonial.objects.all().order_by('display_order', '-created_at')
+        if not is_admin:
+            qs = qs.filter(is_approved=True)
         featured_only = self.request.query_params.get('featured')
         if featured_only and featured_only.lower() in ['true', '1']:
             qs = qs.filter(is_featured=True)
         return qs
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        is_admin = bool(user and user.is_authenticated and (getattr(user, 'role', None) == 'admin' or getattr(user, 'is_superuser', False)))
+        if is_admin:
+            serializer.save()
+        else:
+            serializer.save(is_approved=False, is_featured=False)
+
+    @action(detail=True, methods=['post'], url_path='toggle-approve')
+    def toggle_approve(self, request, pk=None):
+        item = self.get_object()
+        new_state = not item.is_approved
+        item.is_approved = new_state
+        item.is_featured = new_state
+        item.save(update_fields=['is_approved', 'is_featured'])
+        return Response(TestimonialSerializer(item, context={'request': request}).data)
 
 
 class FAQViewSet(viewsets.ModelViewSet):

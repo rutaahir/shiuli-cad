@@ -236,7 +236,7 @@ export const StaffMyDesignsTab: React.FC<StaffMyDesignsTabProps> = () => {
             My Designs &amp; Storefront Catalog
           </h1>
           <p className="text-xs text-[#687386] max-w-2xl font-light">
-            Upload and sell your jewellery CAD models. When a customer purchases your design, you receive <strong>80% net payout</strong> and the studio retains <strong>20% platform fee</strong>.
+            Upload and sell your jewellery CAD models. When a customer purchases your design, you receive your <strong>net creator payout</strong> after the category studio fee is deducted.
           </p>
         </div>
 
@@ -309,17 +309,17 @@ export const StaffMyDesignsTab: React.FC<StaffMyDesignsTabProps> = () => {
           <div className="flex items-center justify-between text-xs text-amber-900">
             <span className="text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 text-amber-800">
               <Coins className="w-3.5 h-3.5 text-amber-600" />
-              Your 80% Earnings
+              Catalog Net Earnings
             </span>
             <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-amber-100 text-amber-900 border border-amber-300">
-              80% Net
+              Net Creator Share
             </span>
           </div>
           <div className="text-2xl font-bold font-mono text-amber-950">
             ${totalSalesEarnedUSD.toFixed(2)}
           </div>
           <div className="text-[10.5px] text-amber-800 font-sans">
-            Net payout • 20% studio fee retained by Admin
+            Net payout after category studio fee
           </div>
         </div>
       </div>
@@ -410,23 +410,29 @@ export const StaffMyDesignsTab: React.FC<StaffMyDesignsTabProps> = () => {
 
                     {/* Pricing & Net Payout */}
                     <td className="p-4 font-mono text-xs">
-                      <div className="font-bold text-[#17243B] flex items-center gap-1">
-                        <span>${prod.price}</span>
-                        {prod.compare_at_price && (
-                          <span className="text-[10px] text-[#9CA3AF] line-through">
-                            ${prod.compare_at_price}
-                          </span>
-                        )}
-                      </div>
-                      {prod.staff_price != null ? (
-                        <div className="text-[10px] text-emerald-700 font-semibold mt-0.5">
-                          Net: ${prod.staff_price} ({100 - (Number(prod.commission_rate) || 20)}%)
-                        </div>
-                      ) : prod.commission_rate != null ? (
-                        <div className="text-[10px] text-slate-500 mt-0.5">
-                          Fee: {prod.commission_rate}%
-                        </div>
-                      ) : null}
+                      {(() => {
+                        const commRate = prod.commission_rate != null ? Number(prod.commission_rate) : 20;
+                        const staffPct = Math.max(0, Math.round((100 - commRate) * 100) / 100);
+                        const listPrice = Number(prod.price || 0);
+                        const netPayout = prod.staff_price != null
+                          ? Number(prod.staff_price)
+                          : Math.round(listPrice * (staffPct / 100) * 100) / 100;
+                        return (
+                          <>
+                            <div className="font-bold text-[#17243B] flex items-center gap-1">
+                              <span>${listPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              {prod.compare_at_price && (
+                                <span className="text-[10px] text-[#9CA3AF] line-through">
+                                  ${Number(prod.compare_at_price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-emerald-700 font-semibold mt-0.5">
+                              Net: ${netPayout.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({staffPct}%)
+                            </div>
+                          </>
+                        );
+                      })()}
                     </td>
 
                     {/* Customer Sales & Net Earnings */}
@@ -440,7 +446,7 @@ export const StaffMyDesignsTab: React.FC<StaffMyDesignsTabProps> = () => {
                       </div>
                       {(prod.sales_count || 0) > 0 ? (
                         <div className="text-[10px] text-emerald-700 font-extrabold mt-1">
-                          +${(prod.sales_earned_usd || 0).toFixed(2)} (80% You)
+                          +${(prod.sales_earned_usd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({Math.max(0, 100 - (prod.commission_rate != null ? Number(prod.commission_rate) : 20))}% You)
                         </div>
                       ) : (
                         <div className="text-[10px] text-slate-400 mt-0.5">

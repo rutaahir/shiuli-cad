@@ -125,12 +125,14 @@ interface StaffWorkbenchTabProps {
 export const StaffWorkbenchTab: React.FC<StaffWorkbenchTabProps> = ({
   staff,
   activeJobs,
-  avgTurnaroundHours = 24.0,
+  avgTurnaroundHours = 0,
   loading = false,
   onOpenActiveWorkspace,
   onNavigateToTab,
 }) => {
   const openSlotCount = Math.max(0, staff.maxJobLimit - activeJobs.length);
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening';
 
   return (
     <div className="w-full space-y-6">
@@ -144,7 +146,7 @@ export const StaffWorkbenchTab: React.FC<StaffWorkbenchTabProps> = ({
             <span className="text-xs text-[#687386] font-mono">• Active Session</span>
           </div>
           <h1 className="font-serif text-2xl font-bold text-[#17243B] tracking-tight">
-            Good Afternoon, {staff.name}
+            {greeting}, {staff.name}
           </h1>
           <p className="text-xs text-[#687386] max-w-2xl font-light">
             Welcome to your master workbench. You currently hold <strong className="text-[#17243B] font-semibold">{activeJobs.length} active CAD job</strong> on your workbench tray. Status updates sync immediately to the Super Admin control room.
@@ -206,7 +208,7 @@ export const StaffWorkbenchTab: React.FC<StaffWorkbenchTabProps> = ({
           <div>
             <div className="text-[10px] uppercase tracking-wider text-[#687386] font-mono font-semibold">Avg Turnaround</div>
             <div className="font-serif text-2xl font-bold text-[#17243B]">
-              {typeof avgTurnaroundHours === 'number' ? avgTurnaroundHours.toFixed(1) : (avgTurnaroundHours || '24.0')} <span className="text-xs font-sans text-[#687386] font-normal">Hours</span>
+              {typeof avgTurnaroundHours === 'number' && avgTurnaroundHours > 0 ? avgTurnaroundHours.toFixed(1) : '—'} <span className="text-xs font-sans text-[#687386] font-normal">{typeof avgTurnaroundHours === 'number' && avgTurnaroundHours > 0 ? 'Hours' : ''}</span>
             </div>
           </div>
         </div>

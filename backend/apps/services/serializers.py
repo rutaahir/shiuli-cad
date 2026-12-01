@@ -148,7 +148,7 @@ class TestimonialSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'role_or_company', 'quote', 'avatar',
             'avatar_url', 'avatar_display', 'rating', 'project_type',
-            'is_featured', 'display_order', 'created_at'
+            'is_approved', 'is_featured', 'display_order', 'created_at'
         ]
 
     def get_avatar_display(self, obj):

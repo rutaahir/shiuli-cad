@@ -72,7 +72,8 @@ class Testimonial(models.Model):
     avatar_url = models.URLField(max_length=500, blank=True, null=True)
     rating = models.PositiveSmallIntegerField(default=5)
     project_type = models.CharField(max_length=150, blank=True)
-    is_featured = models.BooleanField(default=True)
+    is_approved = models.BooleanField(default=False)
+    is_featured = models.BooleanField(default=False)
     display_order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 

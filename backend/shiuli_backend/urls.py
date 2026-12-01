@@ -41,6 +41,7 @@ urlpatterns = [
     path('api/testimonials/', include([
         path('', apps.services.views.TestimonialViewSet.as_view({'get': 'list', 'post': 'create'})),
         path('<int:pk>/', apps.services.views.TestimonialViewSet.as_view({'get': 'retrieve', 'put': 'update', 'patch': 'partial_update', 'delete': 'destroy'})),
+        path('<int:pk>/toggle-approve/', apps.services.views.TestimonialViewSet.as_view({'post': 'toggle_approve'})),
     ])),
     path('api/faqs/', include([
         path('', apps.services.views.FAQViewSet.as_view({'get': 'list', 'post': 'create'})),

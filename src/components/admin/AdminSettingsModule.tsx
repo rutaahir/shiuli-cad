@@ -32,6 +32,8 @@ export const AdminSettingsModule: React.FC = () => {
   };
 
   // Dynamic Payment Gateway Preferences State
+  const [advancePaymentPercentage, setAdvancePaymentPercentage] = useState<number>(40);
+  const [savingAdvancePct, setSavingAdvancePct] = useState(false);
   const [studioUpiId, setStudioUpiId] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('shiuli_studio_upi_id') || 'shiulicad@okhdfcbank' : 'shiulicad@okhdfcbank'));
   const [studioQrCodeUrl, setStudioQrCodeUrl] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('shiuli_studio_qr_code_url') || '' : ''));
   const [cashCheckInstructions, setCashCheckInstructions] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('shiuli_cash_check_instructions') || '' : ''));
@@ -84,6 +86,10 @@ export const AdminSettingsModule: React.FC = () => {
     try {
       const plat = await api.getPlatformSettings().catch(() => null);
       if (plat) {
+        if (plat.advance_payment_percentage !== undefined && plat.advance_payment_percentage !== null) {
+          const parsedAdv = Number(plat.advance_payment_percentage);
+          if (!isNaN(parsedAdv) && parsedAdv > 0) setAdvancePaymentPercentage(parsedAdv);
+        }
         if (plat.studio_upi_id !== undefined) setStudioUpiId(plat.studio_upi_id || '');
         if (plat.studio_qr_code_url !== undefined) setStudioQrCodeUrl(plat.studio_qr_code_url || '');
         if (plat.cash_check_instructions !== undefined) setCashCheckInstructions(plat.cash_check_instructions || '');
@@ -323,6 +329,7 @@ export const AdminSettingsModule: React.FC = () => {
     setToastMessage(null);
     try {
       await api.updatePlatformSettings({
+        advance_payment_percentage: Math.min(100, Math.max(1, Number(advancePaymentPercentage) || 10)),
         studio_upi_id: studioUpiId,
         studio_qr_code_url: studioQrCodeUrl,
         cash_check_instructions: cashCheckInstructions,
@@ -531,6 +538,75 @@ export const AdminSettingsModule: React.FC = () => {
           <span>{toastMessage}</span>
         </div>
       )}
+
+      {/* Custom Order Advance / First-Pay Policy Card */}
+      <div className="bg-white rounded-2xl border border-[#E8D7B7] p-6 sm:p-8 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-[#E8D7B7] gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-amber-500/10 text-[#B88732] border border-[#E8D7B7]">
+              <Clock className="w-5 h-5 text-[#B88732]" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-[#17243B]">
+                Custom Order First / Advance Payment Policy
+              </h3>
+              <p className="text-xs text-[#6B7280]">
+                Set the default advance % customers must pay after negotiation before an order activates in Admin &amp; Staff Pool (unpaid orders auto-remove after 30 days).
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-end gap-4">
+          <div className="space-y-1.5 flex-1 max-w-xs">
+            <label className="font-semibold text-[#17243B] text-xs block">
+              Default First / Advance Payment (%)
+            </label>
+            <div className="relative">
+              <input
+                type="number"
+                min={1}
+                max={100}
+                step={1}
+                value={advancePaymentPercentage}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setAdvancePaymentPercentage(isNaN(v) ? 10 : Math.min(100, Math.max(1, v)));
+                }}
+                className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E8D7B7] font-mono text-sm font-bold text-[#17243B] focus:border-[#B88732] focus:bg-white outline-none transition-all"
+              />
+              <span className="absolute right-3.5 top-2.5 text-xs font-bold text-[#6B7280]">%</span>
+            </div>
+            <span className="text-[11px] text-[#6B7280] block">
+              Example: On a 30,000 order with {advancePaymentPercentage}% advance, customer pays {((30000 * advancePaymentPercentage) / 100).toLocaleString()} first to activate production.
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={async () => {
+              setSavingAdvancePct(true);
+              setToastMessage(null);
+              try {
+                const clamped = Math.min(100, Math.max(1, Number(advancePaymentPercentage) || 10));
+                await api.updatePlatformSettings({ advance_payment_percentage: clamped });
+                setAdvancePaymentPercentage(clamped);
+                setToastMessage(`Default Custom Order Advance Payment set to ${clamped}%!`);
+                setTimeout(() => setToastMessage(null), 4000);
+              } catch (err: any) {
+                alert(err?.message || 'Failed to update advance payment percentage');
+              } finally {
+                setSavingAdvancePct(false);
+              }
+            }}
+            disabled={savingAdvancePct}
+            className="btn-gold-luxury px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-50 shrink-0"
+          >
+            {savingAdvancePct ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+            <span>Save Advance %</span>
+          </button>
+        </div>
+      </div>
 
       {/* Main Settings Card */}
       <div className="bg-white rounded-2xl border border-[#E8D7B7] p-6 sm:p-8 shadow-sm space-y-6">

@@ -217,6 +217,22 @@ export const AdminCatalogModule: React.FC = () => {
     }
   };
 
+  const handlePushToPortfolio = async (prod: BackendProduct & { in_portfolio?: boolean }) => {
+    try {
+      const res = await api.pushProductToPortfolio(prod.slug);
+      showToast(
+        res.in_portfolio
+          ? `✅ "${prod.title}" pushed to Portfolio Showcase!`
+          : `"${prod.title}" removed from Portfolio Showcase.`
+      );
+      setProducts((prev) =>
+        prev.map((p) => (p.slug === prod.slug ? { ...p, in_portfolio: res.in_portfolio } : p))
+      );
+    } catch (err: any) {
+      alert(err.message || 'Failed to push product to portfolio.');
+    }
+  };
+
   // Load Catalog Data from Backend — fetches ALL products across all pages
   const loadData = async () => {
     setIsLoading(true);
@@ -697,6 +713,7 @@ export const AdminCatalogModule: React.FC = () => {
                   <th className="p-4 font-semibold text-[#D9B66F]">Category & Designer</th>
                   <th className="p-4 font-semibold text-[#D9B66F]">Pricing</th>
                   <th className="p-4 font-semibold text-[#D9B66F]">Show in Home</th>
+                  <th className="p-4 font-semibold text-[#D9B66F]">Portfolio</th>
                   <th className="p-4 font-semibold text-[#D9B66F]">Store Visibility</th>
                   <th className="p-4 font-semibold text-[#D9B66F]">Status</th>
                   <th className="p-4 font-semibold text-[#D9B66F] text-right">Actions</th>
@@ -766,6 +783,22 @@ export const AdminCatalogModule: React.FC = () => {
                       >
                         <Sparkles className={`w-3.5 h-3.5 ${prod.is_featured ? 'text-[#B88732] fill-[#D9B66F]' : 'text-slate-400'}`} />
                         <span>{prod.is_featured ? 'In Marquee' : 'Off'}</span>
+                      </button>
+                    </td>
+
+                    {/* Push to Portfolio Toggle */}
+                    <td className="p-4">
+                      <button
+                        type="button"
+                        onClick={() => handlePushToPortfolio(prod)}
+                        className={`px-3 py-1 rounded-full text-[11px] font-mono font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap ${
+                          (prod as any).in_portfolio
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
+                            : 'bg-[#17345C]/5 text-[#17345C] border border-[#E8D7B7] hover:bg-[#FFF9F0] hover:border-[#D9B66F]'
+                        }`}
+                        title={(prod as any).in_portfolio ? 'Click to remove from Portfolio Showcase' : 'Click to push photo & description to Portfolio Showcase'}
+                      >
+                        <span>{(prod as any).in_portfolio ? '✓ In Portfolio' : 'Push to Portfolio'}</span>
                       </button>
                     </td>
 

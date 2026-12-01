@@ -312,6 +312,9 @@ class CustomRequestSerializer(serializers.ModelSerializer):
     agreed_price_inr = serializers.SerializerMethodField()
     estimated_price_shown_usd = serializers.SerializerMethodField()
     estimated_price_shown_inr = serializers.SerializerMethodField()
+    effective_advance_percentage = serializers.SerializerMethodField()
+    expires_at = serializers.SerializerMethodField()
+    days_remaining_to_expire = serializers.SerializerMethodField()
 
     order = serializers.SerializerMethodField()
 
@@ -339,6 +342,7 @@ class CustomRequestSerializer(serializers.ModelSerializer):
             'voice_recording', 'voice_recording_url', 'description',
             'contact_name', 'contact_phone', 'contact_email', 'status', 'agreed_price',
             'agreed_price_usd', 'agreed_price_inr',
+            'advance_payment_percentage', 'effective_advance_percentage', 'agreed_at', 'expires_at', 'days_remaining_to_expire',
             'estimated_price_shown_usd', 'estimated_price_shown_inr',
             'admin_commission_percentage', 'admin_call_notes',
             'client_consent_to_feature',
@@ -394,6 +398,27 @@ class CustomRequestSerializer(serializers.ModelSerializer):
 
     def get_estimated_price_shown_inr(self, obj):
         return self._to_usd_inr(obj.estimated_price_shown)[1]
+
+    def get_effective_advance_percentage(self, obj):
+        return obj.get_effective_advance_percentage()
+
+    def get_expires_at(self, obj):
+        if obj.status != CustomRequest.Status.AGREED:
+            return None
+        from datetime import timedelta
+        anchor = obj.agreed_at or obj.created_at
+        return (anchor + timedelta(days=30)).isoformat() if anchor else None
+
+    def get_days_remaining_to_expire(self, obj):
+        if obj.status != CustomRequest.Status.AGREED:
+            return None
+        from datetime import timedelta
+        from django.utils import timezone
+        anchor = obj.agreed_at or obj.created_at
+        if not anchor:
+            return 30
+        delta = (anchor + timedelta(days=30)) - timezone.now()
+        return max(0, delta.days + (1 if delta.seconds > 0 and delta.days >= 0 else 0))
 
     def get_client_name(self, obj):
         if obj.client:
@@ -725,6 +750,9 @@ class OrderCustomRequestSummarySerializer(serializers.ModelSerializer):
     agreed_price_inr = serializers.SerializerMethodField()
     estimated_price_shown_usd = serializers.SerializerMethodField()
     estimated_price_shown_inr = serializers.SerializerMethodField()
+    effective_advance_percentage = serializers.SerializerMethodField()
+    expires_at = serializers.SerializerMethodField()
+    days_remaining_to_expire = serializers.SerializerMethodField()
 
     class Meta:
         model = CustomRequest
@@ -742,6 +770,7 @@ class OrderCustomRequestSummarySerializer(serializers.ModelSerializer):
             'voice_recording', 'voice_recording_url', 'description',
             'contact_name', 'contact_phone', 'contact_email', 'status', 'agreed_price',
             'agreed_price_usd', 'agreed_price_inr',
+            'advance_payment_percentage', 'effective_advance_percentage', 'agreed_at', 'expires_at', 'days_remaining_to_expire',
             'estimated_price_shown_usd', 'estimated_price_shown_inr',
             'admin_commission_percentage', 'admin_call_notes', 'client_consent_to_feature',
             'gemstones', 'stones', 'selections', 'sketches', 'messages', 'created_at'
@@ -800,6 +829,27 @@ class OrderCustomRequestSummarySerializer(serializers.ModelSerializer):
 
     def get_estimated_price_shown_inr(self, obj):
         return self._to_usd_inr(obj.estimated_price_shown)[1]
+
+    def get_effective_advance_percentage(self, obj):
+        return obj.get_effective_advance_percentage()
+
+    def get_expires_at(self, obj):
+        if obj.status != CustomRequest.Status.AGREED:
+            return None
+        from datetime import timedelta
+        anchor = obj.agreed_at or obj.created_at
+        return (anchor + timedelta(days=30)).isoformat() if anchor else None
+
+    def get_days_remaining_to_expire(self, obj):
+        if obj.status != CustomRequest.Status.AGREED:
+            return None
+        from datetime import timedelta
+        from django.utils import timezone
+        anchor = obj.agreed_at or obj.created_at
+        if not anchor:
+            return 30
+        delta = (anchor + timedelta(days=30)) - timezone.now()
+        return max(0, delta.days + (1 if delta.seconds > 0 and delta.days >= 0 else 0))
 
 
 def sanitize_staff_text(text):
@@ -1136,11 +1186,11 @@ class StaffOrderSerializer(serializers.ModelSerializer):
         model = Order
         fields = [
             'id', 'order_type', 'current_version', 'custom_request', 'file_edit_request',
-            'is_file_edit', 'status',
-            'deadline_hours', 'due_at', 'is_overdue', 'assigned_at',
+            'is_file_edit', 'status', 'quality_approved', 'balance_paid',
+            'deadline_hours', 'due_at', 'is_overdue', 'assigned_at', 'handed_over_at',
             'unassigned_since', 'preview_image', 'admin_review_notes',
             'milestones', 'deliverables', 'revision_requests', 'created_at',
-            'staff_payout_price', 'staff_payout_price_usd', 'payout_price', 'currency'
+            'admin_commission_percentage', 'staff_payout_price', 'staff_payout_price_usd', 'payout_price', 'currency'
         ]
 
     def get_is_file_edit(self, obj):

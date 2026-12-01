@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { StaffMember } from '../../types';
 import { api } from '../../services/api';
 import { appStore } from '../../services/store';
-import { getOptimizedImageUrl } from '../../utils/imageHelper';
+import { StaffAvatar } from '../common/StaffAvatar';
 import { AdminDesignerApplicationsSection } from './AdminDesignerApplicationsSection';
 import {
   Users,
@@ -198,8 +198,8 @@ export const AdminStaffModule: React.FC<AdminStaffModuleProps> = ({
             username: item.username,
             name: `${item.first_name || ''} ${item.last_name || ''}`.trim() || item.username,
             email: item.email,
-            phone: item.phone_number || '+91 98765 00000',
-            avatar: item.profile_photo || localMatch?.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
+            phone: item.phone_number || '',
+            avatar: item.profile_photo || '',
             role: item.specialty_tags || 'CAD Modeller',
             status: item.is_active_staff ? 'active' : 'inactive',
             maxJobLimit: item.max_concurrent_jobs || 2,
@@ -334,7 +334,7 @@ export const AdminStaffModule: React.FC<AdminStaffModuleProps> = ({
         name: `${res?.first_name || firstName} ${res?.last_name || lastName}`.trim() || derivedUsername,
         email: res?.email || email.trim(),
         phone: res?.phone_number || phoneNumber.trim(),
-        avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
+        avatar: res?.profile_photo || '',
         role: specialtyTags.trim() || 'CAD Modeller',
         status: 'active',
         maxJobLimit: Number(maxJobLimit) || 2,
@@ -666,12 +666,9 @@ export const AdminStaffModule: React.FC<AdminStaffModuleProps> = ({
                         title="Click to view full registration details & dossier"
                       >
                         <div className="relative flex-shrink-0">
-                          <img
-                            src={getOptimizedImageUrl(staff.avatar)}
+                          <StaffAvatar
+                            src={staff.avatar}
                             alt={staff.name}
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80';
-                            }}
                             className="w-11 h-11 rounded-full object-cover border-2 border-[#17345C] group-hover/profile:border-[#C9A227] group-hover/profile:scale-105 transition-all shadow-sm"
                           />
                           <span className="absolute -bottom-1 -right-1 w-4 h-4 bg-[#C9A227] text-[#17345C] rounded-full flex items-center justify-center text-[9px] shadow-sm">
@@ -818,12 +815,9 @@ export const AdminStaffModule: React.FC<AdminStaffModuleProps> = ({
                   >
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
-                        <img
-                          src={getOptimizedImageUrl(staff.avatar)}
+                        <StaffAvatar
+                          src={staff.avatar}
                           alt={staff.name}
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80';
-                          }}
                           className="w-9 h-9 rounded-full object-cover border border-[#E8D7B7] group-hover:border-[#C9A227] transition-colors"
                         />
                         <div>
@@ -1142,12 +1136,9 @@ export const AdminStaffModule: React.FC<AdminStaffModuleProps> = ({
           <div className="w-full max-w-lg bg-white h-full shadow-2xl p-6 overflow-y-auto space-y-6 animate-in slide-in-from-right duration-250 text-[#17243B]">
             <div className="flex items-center justify-between border-b border-[#E8D7B7] pb-4">
               <div className="flex items-center gap-3">
-                <img
-                  src={getOptimizedImageUrl(selectedStaffForJobs.avatar)}
+                <StaffAvatar
+                  src={selectedStaffForJobs.avatar}
                   alt={selectedStaffForJobs.name}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80';
-                  }}
                   className="w-11 h-11 rounded-full object-cover border-2 border-[#17345C]"
                 />
                 <div>
@@ -1337,12 +1328,9 @@ export const AdminStaffModule: React.FC<AdminStaffModuleProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
                   <div className="relative">
-                    <img
-                      src={getOptimizedImageUrl(inspectingStaff.avatar)}
+                    <StaffAvatar
+                      src={inspectingStaff.avatar}
                       alt={inspectingStaff.name}
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80';
-                      }}
                       className="w-16 h-16 rounded-2xl object-cover border-2 border-[#C9A227] shadow-xl"
                     />
                     <span

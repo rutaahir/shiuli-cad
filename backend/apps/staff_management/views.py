@@ -91,7 +91,65 @@ class StaffViewSet(viewsets.ModelViewSet):
             if start and end and end > start:
                 turnaround_hours_list.append((end - start).total_seconds() / 3600.0)
         
-        avg_turnaround = round(sum(turnaround_hours_list) / len(turnaround_hours_list), 1) if turnaround_hours_list else 24.0
+        avg_turnaround = round(sum(turnaround_hours_list) / len(turnaround_hours_list), 1) if turnaround_hours_list else 0.0
+
+        # Compute real lifetime and current-month earnings in USD (Custom Settlements + Staff Storefront Sales)
+        from apps.payments.models import Settlement, Purchase
+        from django.utils import timezone as dj_tz
+        now = dj_tz.now()
+
+        def _ord_usd(v, ord_ref=None):
+            if v is None:
+                return 0.0
+            f = float(v)
+            if f == 0:
+                return 0.0
+            curr = getattr(ord_ref, 'currency', None) if ord_ref else None
+            if curr == 'USD' or f <= 500:
+                return round(f, 2)
+            rate = float(getattr(ord_ref, 'exchange_rate', None) or 86.85) if ord_ref else 86.85
+            return round(f / rate, 2)
+
+        lifetime_earnings_usd = 0.0
+        monthly_earnings_usd = 0.0
+
+        settlements_qs = Settlement.objects.filter(staff=user).select_related('order')
+        settled_order_ids = set()
+        for st in settlements_qs:
+            if st.order_id:
+                settled_order_ids.add(st.order_id)
+            amt_usd = _ord_usd(st.amount, st.order)
+            lifetime_earnings_usd += amt_usd
+            ref_dt = st.processed_at or (st.order.handed_over_at if st.order else None) or (st.order.created_at if st.order else None)
+            if ref_dt and ref_dt.year == now.year and ref_dt.month == now.month:
+                monthly_earnings_usd += amt_usd
+
+        for cord in completed_order_objs:
+            if cord.id not in settled_order_ids:
+                payout_raw = cord.staff_payout_price if cord.staff_payout_price is not None else cord.calculate_staff_payout()
+                amt_usd = _ord_usd(payout_raw, cord)
+                lifetime_earnings_usd += amt_usd
+                ref_dt = cord.handed_over_at or cord.created_at
+                if ref_dt and ref_dt.year == now.year and ref_dt.month == now.month:
+                    monthly_earnings_usd += amt_usd
+
+        staff_purchases = Purchase.objects.filter(
+            status=Purchase.Status.PAID,
+            product__uploaded_by=user
+        ).select_related('product')
+        for pur in staff_purchases:
+            if pur.original_price_usd and float(pur.original_price_usd) > 0:
+                gross_usd = float(pur.original_price_usd)
+            else:
+                p_paid = float(pur.price_paid or 0)
+                p_curr = (pur.currency or 'USD').upper()
+                p_rate = float(pur.exchange_rate or 86.85)
+                gross_usd = round(p_paid / p_rate, 2) if (p_curr == 'INR' or p_paid > 500) else p_paid
+            comm_pct = float(pur.product.commission_rate if (pur.product and pur.product.commission_rate is not None) else 20.0)
+            earned_usd = round(gross_usd * max(0.0, (100.0 - comm_pct) / 100.0), 2)
+            lifetime_earnings_usd += earned_usd
+            if pur.purchased_at and pur.purchased_at.year == now.year and pur.purchased_at.month == now.month:
+                monthly_earnings_usd += earned_usd
 
         return Response({
             "user": StaffListSerializer(user, context={'request': request}).data,
@@ -100,6 +158,8 @@ class StaffViewSet(viewsets.ModelViewSet):
             "available_pool_count": available_pool,
             "total_completed": completed_count,
             "avg_turnaround_hours": avg_turnaround,
+            "lifetime_earnings_usd": round(lifetime_earnings_usd, 2),
+            "monthly_earnings_usd": round(monthly_earnings_usd, 2),
             "active_orders": OrderSerializer(active_order_objs, many=True, context={'request': request}).data
         })
 

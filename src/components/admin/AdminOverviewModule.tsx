@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { StaffMember, AdminModuleId, ActivityLogItem } from '../../types';
 import { api } from '../../services/api';
-import { getOptimizedImageUrl } from '../../utils/imageHelper';
+import { StaffAvatar } from '../common/StaffAvatar';
 import {
   TrendingUp,
   Clock,
@@ -63,6 +63,7 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
   const [purchases, setPurchases] = useState<any[]>([]);
   const [analyticsData, setAnalyticsData] = useState<any | null>(null);
   const [pendingAppsCount, setPendingAppsCount] = useState<number>(0);
+  const [pendingReviewsCount, setPendingReviewsCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
@@ -91,7 +92,7 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
     try {
       try { api.ensureAdminToken(); } catch {}
 
-      const [ordersRes, customReqsRes, analyticsRes, appsRes, fileEditsRes, pendingProdsRes, gatewayRes] = await Promise.allSettled([
+      const [ordersRes, customReqsRes, analyticsRes, appsRes, fileEditsRes, pendingProdsRes, gatewayRes, reviewsRes] = await Promise.allSettled([
         api.request<any>('/orders/'),
         api.getCustomRequests(),
         api.getAnalyticsSummary(),
@@ -99,6 +100,7 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
         api.getFileEditRequests(),
         api.request<any>('/catalog/products/pending/?page_size=500'),
         api.getGatewayLogs(),
+        api.getTestimonials(),
       ]);
 
       // 1. Process Orders
@@ -120,10 +122,14 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
         setAnalyticsData(analyticsRes.value);
       }
 
-      // 4. Process Designer Applications
+      // 4. Process Designer Applications & Client Reviews
       if (appsRes.status === 'fulfilled') {
         const apps = Array.isArray(appsRes.value) ? appsRes.value : [];
         setPendingAppsCount(apps.length);
+      }
+      if (reviewsRes.status === 'fulfilled') {
+        const revs = Array.isArray(reviewsRes.value) ? reviewsRes.value : [];
+        setPendingReviewsCount(revs.filter((r: any) => !r.is_approved).length);
       }
 
       // 5. Process File Edit Requests
@@ -184,9 +190,11 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
   const activeStaffMembers = staffWithComputedLoads.filter((s) => s.status === 'active');
   const availableStaff = activeStaffMembers.filter((s) => s.currentLoad < s.maxJobLimit);
 
-  // Active non-deleted orders
+  // Active non-deleted orders (excluding unpaid awaiting-payment custom orders)
   const nonDeletedOrders = useMemo(() => {
-    return orders.filter((o) => !o.is_deleted);
+    return orders.filter(
+      (o) => !o.is_deleted && !(o.order_type === 'custom' && o.status === 'awaiting_payment' && !o.advance_paid && !o.balance_paid)
+    );
   }, [orders]);
 
   const isSameDay = (dateStr?: string | null) => {
@@ -226,7 +234,7 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
     const linkedReqIds = new Set(
       nonDeletedOrders.map((o) => o.custom_request?.id || o.custom_request_id).filter(Boolean)
     );
-    return customRequests.filter((r) => !['completed', 'rejected', 'cancelled'].includes(r.status) && !linkedReqIds.has(r.id)).length;
+    return customRequests.filter((r) => !['completed', 'rejected', 'cancelled', 'expired'].includes(r.status) && !linkedReqIds.has(r.id)).length;
   }, [customRequests, nonDeletedOrders]);
 
   // Total Orders sum across all studio channels (Master Orders + Standalone Custom Requests + Standalone File Edits + Store Purchases)
@@ -277,7 +285,7 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
       nonDeletedOrders.map((o) => o.file_edit_request?.id || o.file_edit_request_id).filter(Boolean)
     );
 
-    const reqsToday = customRequests.filter((r) => isSameDay(r.created_at) && !linkedReqIds.has(r.id));
+    const reqsToday = customRequests.filter((r) => r.status !== 'expired' && isSameDay(r.created_at) && !linkedReqIds.has(r.id));
     const fesToday = fileEdits.filter((f) => isSameDay(f.created_at) && !linkedFeIds.has(f.id));
     const pursToday = purchases.filter((p) => isSameDay(p.created_at_iso || p.date));
 
@@ -291,22 +299,26 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
   }, [orders]);
 
   const totalPendingApprovals = useMemo(() => {
-    return pendingQualityReviews.length + pendingProducts.length + pendingAppsCount;
-  }, [pendingQualityReviews, pendingProducts, pendingAppsCount]);
+    return pendingQualityReviews.length + pendingProducts.length + pendingAppsCount + pendingReviewsCount;
+  }, [pendingQualityReviews, pendingProducts, pendingAppsCount, pendingReviewsCount]);
 
-  // Monthly Revenue Calculation
+  // Monthly Verified Revenue Calculation (Strictly Paid Collections)
   const totalCalculatedRevenue = useMemo(() => {
-    if (analyticsData?.total_revenue_inr && analyticsData.total_revenue_inr > 0) {
-      return analyticsData.total_revenue_inr;
+    if (analyticsData?.total_revenue_inr !== undefined && analyticsData?.total_revenue_inr !== null) {
+      return Number(analyticsData.total_revenue_inr) || 0;
     }
-    if (analyticsData?.total_revenue && analyticsData.total_revenue > 0) {
-      return Math.round(analyticsData.total_revenue);
+    if (analyticsData?.total_revenue !== undefined && analyticsData?.total_revenue !== null) {
+      return Math.round(Number(analyticsData.total_revenue) || 0);
     }
-    const orderSum = orders
-      .filter((o) => ['completed', 'preview_ready', 'pending_final_payment', 'with_designer'].includes(o.status))
-      .reduce((acc, o) => acc + (parseFloat(o.total_price) || 0), 0);
-    return orderSum;
-  }, [analyticsData, orders]);
+    const orderSum = nonDeletedOrders
+      .filter((o) => o.advance_paid || o.balance_paid || ['completed', 'preview_ready', 'pending_final_payment', 'with_designer'].includes(o.status))
+      .reduce((acc, o) => {
+        const val = parseFloat(o.paid_amount ?? o.total_price) || 0;
+        const inr = (o.currency === 'USD' || val <= 500) ? val * USD_TO_INR_RATE : val;
+        return acc + inr;
+      }, 0);
+    return Math.round(orderSum);
+  }, [analyticsData, nonDeletedOrders]);
 
   // Helper to format wait time in professional human-readable format
   const formatWaitTime = (totalMinutes: number) => {
@@ -480,7 +492,12 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
           </div>
           <div className="text-[11px] text-[#E8A93B] font-medium truncate">
             {totalPendingApprovals > 0 ? (
-              `${pendingProducts.length > 0 ? `${pendingProducts.length} staff designs` : ''}${pendingProducts.length > 0 && pendingQualityReviews.length > 0 ? ', ' : ''}${pendingQualityReviews.length > 0 ? `${pendingQualityReviews.length} order QC` : ''}${totalPendingApprovals === pendingAppsCount ? `${pendingAppsCount} applications` : ''} needs review`
+              [
+                pendingProducts.length > 0 ? `${pendingProducts.length} staff designs` : '',
+                pendingQualityReviews.length > 0 ? `${pendingQualityReviews.length} order QC` : '',
+                pendingAppsCount > 0 ? `${pendingAppsCount} applications` : '',
+                pendingReviewsCount > 0 ? `${pendingReviewsCount} client reviews` : '',
+              ].filter(Boolean).join(', ') + ' needs review'
             ) : (
               'All clear'
             )}
@@ -646,12 +663,9 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
                     >
                       <td className="py-3 pr-2">
                         <div className="flex items-center gap-2.5">
-                          <img
-                            src={getOptimizedImageUrl(staff.avatar)}
+                          <StaffAvatar
+                            src={staff.avatar}
                             alt={staff.name}
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80';
-                            }}
                             className="w-8 h-8 rounded-full object-cover border border-[#E8D7B7]"
                           />
                           <div>
@@ -878,12 +892,9 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
             </div>
 
             <div className="flex items-center gap-3">
-              <img
-                src={getOptimizedImageUrl(selectedStaffDrawer.avatar)}
+              <StaffAvatar
+                src={selectedStaffDrawer.avatar}
                 alt={selectedStaffDrawer.name}
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80';
-                }}
                 className="w-14 h-14 rounded-full object-cover border-2 border-[#C9A227]"
               />
               <div>
@@ -1038,12 +1049,9 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <img
-                        src={getOptimizedImageUrl(staff.avatar)}
+                      <StaffAvatar
+                        src={staff.avatar}
                         alt={staff.name}
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80';
-                        }}
                         className="w-10 h-10 rounded-full object-cover border border-slate-200"
                       />
                       <div>

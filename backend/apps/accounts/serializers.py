@@ -74,6 +74,9 @@ class UserSerializer(serializers.ModelSerializer):
                 instance.save()
             except Exception as e:
                 print('Error saving uploaded profile photo:', e)
+        elif request and 'profile_photo' in request.data and (photo_data == '' or photo_data is None):
+            instance.profile_photo = None
+            instance.save(update_fields=['profile_photo'])
 
         user = super().update(instance, validated_data)
 

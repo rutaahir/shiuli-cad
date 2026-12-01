@@ -30,7 +30,7 @@ class OrderPaymentStageSerializer(serializers.ModelSerializer):
     def get_amount_usd(self, obj):
         amt = float(obj.amount or 0)
         order = getattr(obj, 'order', None)
-        if order and getattr(order, 'currency', 'INR') == 'USD':
+        if (order and getattr(order, 'currency', 'INR') == 'USD') or amt <= 500:
             return round(amt, 2)
         return round(amt / 86.85, 2)
 
@@ -52,20 +52,62 @@ class SettlementSerializer(serializers.ModelSerializer):
     design_title = serializers.SerializerMethodField()
     created_at = serializers.SerializerMethodField()
     balance_due = serializers.SerializerMethodField()
+    amount_usd = serializers.SerializerMethodField()
+    amount_paid_usd = serializers.SerializerMethodField()
+    balance_due_usd = serializers.SerializerMethodField()
+    order_total_usd = serializers.SerializerMethodField()
+    admin_commission_percentage = serializers.SerializerMethodField()
 
     class Meta:
         model = Settlement
         fields = [
             'id', 'staff', 'staff_name', 'order', 'order_id', 'order_number',
-            'design_title', 'amount', 'amount_paid', 'balance_due', 'payment_method',
-            'transaction_ref', 'notes', 'status', 'processed_at', 'created_at'
+            'design_title', 'amount', 'amount_paid', 'balance_due',
+            'amount_usd', 'amount_paid_usd', 'balance_due_usd',
+            'order_total_usd', 'admin_commission_percentage',
+            'payment_method', 'transaction_ref', 'notes', 'status',
+            'processed_at', 'created_at'
         ]
         read_only_fields = ['id', 'staff', 'order', 'amount', 'processed_at']
 
-    def get_balance_due(self, obj):
-        paid = float(obj.amount_paid or 0)
-        total = float(obj.amount or 0)
+    def _to_usd(self, val, obj):
+        if val is None:
+            return 0.0
+        f_val = float(val)
+        if f_val == 0:
+            return 0.0
+        order = getattr(obj, 'order', None)
+        curr = getattr(order, 'currency', None) if order else None
+        if curr == 'USD' or f_val <= 500:
+            return round(f_val, 2)
+        rate = float(getattr(order, 'exchange_rate', None) or 86.85) if order else 86.85
+        return round(f_val / rate, 2)
+
+    def get_amount_usd(self, obj):
+        return self._to_usd(obj.amount, obj)
+
+    def get_amount_paid_usd(self, obj):
+        return self._to_usd(obj.amount_paid, obj)
+
+    def get_balance_due_usd(self, obj):
+        total = self.get_amount_usd(obj)
+        paid = self.get_amount_paid_usd(obj)
         return max(0.0, round(total - paid, 2))
+
+    def get_order_total_usd(self, obj):
+        order = getattr(obj, 'order', None)
+        if not order or order.total_price is None:
+            return 0.0
+        return self._to_usd(order.total_price, obj)
+
+    def get_admin_commission_percentage(self, obj):
+        order = getattr(obj, 'order', None)
+        if order and order.admin_commission_percentage is not None:
+            return float(order.admin_commission_percentage)
+        return 20.0
+
+    def get_balance_due(self, obj):
+        return self.get_balance_due_usd(obj)
 
     def get_staff_name(self, obj):
         if obj.staff:
@@ -88,8 +130,12 @@ class SettlementSerializer(serializers.ModelSerializer):
         return f"Bespoke Custom CAD Design #{obj.order_id or obj.id}"
 
     def get_created_at(self, obj):
+        if obj.order and obj.order.handed_over_at:
+            return obj.order.handed_over_at.strftime('%b %d, %Y')
         if obj.order and obj.order.created_at:
             return obj.order.created_at.strftime('%b %d, %Y')
+        if obj.processed_at:
+            return obj.processed_at.strftime('%b %d, %Y')
         return None
 
 

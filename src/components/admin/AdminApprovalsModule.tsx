@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { appStore } from '../../services/store';
-import { getOptimizedImageUrl } from '../../utils/imageHelper';
+import { StaffAvatar } from '../common/StaffAvatar';
 import { AdminDesignerApplicationsSection } from './AdminDesignerApplicationsSection';
 
 const formatApprovalPrice = (val: number | string | null | undefined): string => {
@@ -55,14 +55,30 @@ export const AdminApprovalsModule: React.FC = () => {
   const [modalTab, setModalTab] = useState<'render' | 'video'>('render');
   const [activeVideoUrl, setActiveVideoUrl] = useState<string | null>(null);
 
-  // Category switch: CAD Designs vs CAD Designer Applications
-  const [approvalCategory, setApprovalCategory] = useState<'designs' | 'applications'>('designs');
+  // Category switch: CAD Designs vs CAD Designer Applications vs Client Reviews
+  const [approvalCategory, setApprovalCategory] = useState<'designs' | 'applications' | 'reviews'>('designs');
   const [pendingAppsCount, setPendingAppsCount] = useState<number>(0);
+  const [reviewsList, setReviewsList] = useState<any[]>([]);
+  const [loadingReviews, setLoadingReviews] = useState<boolean>(false);
+
+  const fetchReviews = async () => {
+    setLoadingReviews(true);
+    try {
+      await api.ensureAdminToken();
+      const data = await api.getTestimonials();
+      setReviewsList(Array.isArray(data) ? data : []);
+    } catch {
+      setReviewsList([]);
+    } finally {
+      setLoadingReviews(false);
+    }
+  };
 
   useEffect(() => {
     api.getDesignerApplications('pending').then((apps) => {
       setPendingAppsCount(apps.length);
     }).catch(() => {});
+    fetchReviews();
   }, [approvalCategory]);
 
   useEffect(() => {
@@ -162,7 +178,7 @@ export const AdminApprovalsModule: React.FC = () => {
                 ? `CAD Edit: ${fe.original_file_name || `Model .${fe.original_file_format || '3dm'}`} (Order #${ord.id})`
                 : `Bespoke ${orderCat} (Order #${ord.id})`,
               designerName: staff.first_name ? `${staff.first_name} ${staff.last_name || ''}`.trim() : (staff.username || 'CAD Modeller'),
-              designerAvatar: staff.profile_photo || (staff as any).avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+              designerAvatar: staff.profile_photo || (staff as any).avatar || '',
               category: orderCat,
               uploadedDate: ord.assigned_at ? new Date(ord.assigned_at).toISOString().split('T')[0] : 'Recently',
               thumbnail: ord.preview_image || req.sketches?.[0]?.image_url || req.sketches?.[0]?.image || 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&q=80&w=600',
@@ -218,7 +234,7 @@ export const AdminApprovalsModule: React.FC = () => {
                 id: p.slug || `PROD-${p.id}`,
                 title: p.title,
                 designerName: designerName,
-                designerAvatar: p.uploaded_by_avatar || p.uploaded_by?.profile_photo || localStaff?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+                designerAvatar: p.uploaded_by_avatar || p.uploaded_by?.profile_photo || localStaff?.avatar || '',
               category: p.category_name || p.category?.name || 'Catalog Design',
               uploadedDate: p.created_at ? new Date(p.created_at).toISOString().split('T')[0] : 'Recently',
               thumbnail: p.primary_image || p.images?.[0]?.image || 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&q=80&w=600',
@@ -409,10 +425,128 @@ export const AdminApprovalsModule: React.FC = () => {
             </span>
           )}
         </button>
+
+        <button
+          onClick={() => setApprovalCategory('reviews')}
+          className={`pb-3 px-2 text-sm font-bold flex items-center gap-2 border-b-2 transition-all cursor-pointer ${
+            approvalCategory === 'reviews'
+              ? 'border-[#C9A227] text-[#17345C]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <MessageSquare className="w-4 h-4 text-[#C9A227]" />
+          <span>Client Reviews</span>
+          {reviewsList.filter((r) => !r.is_approved).length > 0 && (
+            <span className="px-2 py-0.5 rounded-full text-xs font-mono bg-amber-100 text-amber-900 border border-amber-300 font-bold">
+              {reviewsList.filter((r) => !r.is_approved).length} pending
+            </span>
+          )}
+        </button>
       </div>
 
       {approvalCategory === 'applications' ? (
         <AdminDesignerApplicationsSection />
+      ) : approvalCategory === 'reviews' ? (
+        <div className="bg-white rounded-2xl border border-[#E8D7B7] p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between border-b border-[#E8D7B7] pb-3">
+            <div>
+              <h2 className="font-serif text-lg font-bold text-[#17243B]">
+                Customer Testimonials &amp; Reviews
+              </h2>
+              <p className="text-xs text-[#6B7280]">
+                Cross-check submitted client reviews and click the tickmark to display them on the Home dashboard.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={fetchReviews}
+              className="px-3 py-1.5 rounded-xl bg-[#FAF8F5] border border-[#E8D7B7] text-xs font-semibold text-[#17345C] hover:bg-white cursor-pointer flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingReviews ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          {loadingReviews ? (
+            <div className="py-12 flex items-center justify-center text-xs text-[#6B7280] gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-[#B88732]" />
+              <span>Loading client reviews...</span>
+            </div>
+          ) : reviewsList.length === 0 ? (
+            <div className="py-12 text-center text-xs text-[#6B7280]">
+              No customer reviews submitted yet.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {reviewsList.map((rev) => (
+                <div
+                  key={rev.id}
+                  className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                    rev.is_approved ? 'bg-emerald-50/40 border-emerald-200' : 'bg-[#FAF8F5] border-[#E8D7B7]'
+                  }`}
+                >
+                  <div className="space-y-1.5 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-serif font-bold text-sm text-[#17243B]">{rev.name}</span>
+                      {rev.role_or_company && (
+                        <span className="text-xs text-[#6B7280]">({rev.role_or_company})</span>
+                      )}
+                      {rev.project_type && (
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-[#E8D7B7] text-[10px] font-mono text-[#B88732]">
+                          {rev.project_type}
+                        </span>
+                      )}
+                      <span className="text-amber-500 font-bold text-xs">
+                        {'★'.repeat(Math.max(1, Math.min(5, Number(rev.rating) || 5)))}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#17243B] italic leading-relaxed">“{rev.quote}”</p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const updated = await api.toggleTestimonialApprove(rev.id);
+                          setReviewsList((prev) => prev.map((x) => (x.id === rev.id ? updated : x)));
+                        } catch (err: any) {
+                          alert(err?.message || 'Failed to update review visibility');
+                        }
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                        rev.is_approved
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
+                          : 'bg-white border border-[#E8D7B7] text-[#17345C] hover:border-emerald-400 hover:bg-emerald-50'
+                      }`}
+                      title={rev.is_approved ? 'Visible on Home — Click to hide' : 'Approve & show on Home dashboard'}
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>{rev.is_approved ? '✓ Shown on Home' : 'Approve & Show'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm(`Delete review by ${rev.name}?`)) return;
+                        try {
+                          await api.deleteTestimonial(rev.id);
+                          setReviewsList((prev) => prev.filter((x) => x.id !== rev.id));
+                        } catch (err: any) {
+                          alert(err?.message || 'Failed to delete review');
+                        }
+                      }}
+                      className="p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer"
+                      title="Delete Review"
+                    >
+                      <XCircle className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       ) : (
         <>
           {/* Filter Tabs */}
@@ -539,12 +673,9 @@ export const AdminApprovalsModule: React.FC = () => {
                 <div className="p-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <img
-                        src={getOptimizedImageUrl(item.designerAvatar)}
+                      <StaffAvatar
+                        src={item.designerAvatar}
                         alt={item.designerName}
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200';
-                        }}
                         className="w-6 h-6 rounded-full object-cover border border-[#E8D7B7]"
                       />
                       <span className="text-xs font-semibold text-[#17243B]">
@@ -774,13 +905,11 @@ export const AdminApprovalsModule: React.FC = () => {
                   {pendingList[rapidReviewIndex].title}
                 </h2>
                 <div className="flex items-center gap-2 mt-2">
-                  <img
-                    src={getOptimizedImageUrl(pendingList[rapidReviewIndex].designerAvatar)}
-                    alt=""
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200';
-                    }}
-                    className="w-6 h-6 rounded-full object-cover"
+                  <StaffAvatar
+                    src={pendingList[rapidReviewIndex].designerAvatar}
+                    alt={pendingList[rapidReviewIndex].designerName}
+                    className="w-6 h-6 rounded-full object-cover border border-white/30"
+                    blankClassName="bg-white/10 border-white/30"
                   />
                   <span className="text-xs text-white/80">
                     Modeller: {pendingList[rapidReviewIndex].designerName}

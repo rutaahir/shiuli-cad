@@ -31,21 +31,23 @@ export const StaffEarningsTab: React.FC<StaffEarningsTabProps> = ({
 }) => {
   const [selectedVoucher, setSelectedVoucher] = useState<StaffEarningsRecord | null>(null);
 
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+
   // Dynamic Financial Calculations from Real Data
-  const totalSettled = earnings.reduce((acc, e) => {
+  const totalSettled = round2(earnings.reduce((acc, e) => {
     if (typeof e.amountPaid === 'number') {
       return acc + e.amountPaid;
     }
     return e.status === 'Settled' ? acc + e.amount : acc;
-  }, 0);
+  }, 0));
 
-  const totalPending = earnings.reduce((acc, e) => {
+  const totalPending = round2(earnings.reduce((acc, e) => {
     if (e.status === 'Settled') return acc;
     if (typeof e.balanceDue === 'number') return acc + e.balanceDue;
     return acc + Math.max(0, e.amount - (e.amountPaid || 0));
-  }, 0);
+  }, 0));
 
-  const totalLifetime = earnings.reduce((acc, e) => acc + (e.amount || 0), 0) || staff.totalEarnings;
+  const totalLifetime = round2(earnings.reduce((acc, e) => acc + (e.amount || 0), 0)) || round2(staff.totalEarnings || 0);
 
   // Identify latest settled disbursement for note
   const settledRecords = earnings.filter((e) => e.status === 'Settled' || (e.amountPaid && e.amountPaid > 0));
@@ -242,8 +244,15 @@ export const StaffEarningsTab: React.FC<StaffEarningsTabProps> = ({
                         <div className="font-semibold text-[#17243B] truncate" title={e.title}>
                           {e.title}
                         </div>
-                        <div className="text-[10px] text-[#6B7280] font-mono mt-0.5">
-                          {e.orderNumber}
+                        <div className="flex items-center gap-1.5 text-[10px] text-[#6B7280] font-mono mt-0.5">
+                          <span>{e.orderNumber}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                            e.entrySource === 'storefront_sale'
+                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                              : 'bg-[#FFF9F0] text-[#B88732] border border-[#E8D7B7]'
+                          }`}>
+                            {e.entrySource === 'storefront_sale' ? 'Storefront Sale' : 'Custom CAD'}
+                          </span>
                         </div>
                       </td>
 

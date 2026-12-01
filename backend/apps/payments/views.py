@@ -5,6 +5,7 @@ import uuid
 import logging
 import razorpay
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import viewsets, status, permissions
@@ -20,12 +21,12 @@ from .services import get_payment_gateway, process_stage_payment_success, proces
 logger = logging.getLogger(__name__)
 USD_TO_INR_RATE = 86.85
 
-def _to_usd_str(val):
+def _to_usd_str(val, currency=None):
     if not val:
         return "$0.00"
     try:
         f_val = float(val)
-        if f_val <= 500:
+        if currency == 'USD' or f_val <= 500:
             return f"${f_val:,.2f}"
         usd = round(f_val / USD_TO_INR_RATE, 2)
         return f"${usd:,.2f}"
@@ -505,6 +506,11 @@ def incoming_gateway_logs(request):
     """Returns combined incoming client payment transactions (Payments & Product Purchases) for Financial Gateway Audit."""
     from collections import OrderedDict
     from .models import Purchase
+    from apps.custom_orders.services import cleanup_expired_unpaid_custom_orders
+    try:
+        cleanup_expired_unpaid_custom_orders()
+    except Exception:
+        pass
     logs = []
 
     # 1. Custom Orders & Nested Transactions
@@ -535,6 +541,18 @@ def incoming_gateway_logs(request):
         order = group['order']
         order_payments = group['payments']
 
+        # Skip unpaid awaiting-payment custom orders that have NO payment or proof submitted yet
+        # (They must only become active/count toward Admin income after payment or submission.)
+        if (
+            order
+            and order.order_type == Order.OrderType.CUSTOM
+            and order.status == Order.Status.AWAITING_PAYMENT
+            and not order.advance_paid
+            and not order.balance_paid
+            and len(order_payments) == 0
+        ):
+            continue
+
         client_name = f"{order.client.first_name} {order.client.last_name}".strip() or order.client.username if (order and order.client) else "Client"
         client_email = order.client.email if (order and order.client) else ""
 
@@ -546,40 +564,53 @@ def incoming_gateway_logs(request):
         elif order and order.custom_request:
             item_title = f"Order #{order.id} • Bespoke CAD Design"
 
-        order_total_val = float(order.total_price) if (order and order.total_price) else 0.0
+        def _to_usd_num(v, ord_ref=None):
+            if v is None:
+                return 0.0
+            f = float(v)
+            if f == 0:
+                return 0.0
+            curr = getattr(ord_ref, 'currency', None) if ord_ref else None
+            if curr == 'USD' or f <= 500:
+                return round(f, 2)
+            return round(f / USD_TO_INR_RATE, 2)
+
+        order_curr = getattr(order, 'currency', None) if order else None
+        order_total_raw = float(order.total_price) if (order and order.total_price) else 0.0
+        order_total_usd = _to_usd_num(order_total_raw, order)
         order_stages = list(order.payment_stages.all().order_by('order_index')) if order else []
         total_stages_count = len(order_stages)
         paid_stages = [s for s in order_stages if s.status == 'paid']
         paid_stages_count = len(paid_stages)
 
-        # Check full payment & calculate verified collected amount
+        # Check full payment & calculate verified collected amount (normalized to USD)
         has_successful_full_payment = any(p.payment_type == Payment.PaymentType.FULL and p.status == Payment.Status.SUCCESS for p in order_payments)
         if order and (order.balance_paid or has_successful_full_payment or (total_stages_count > 0 and paid_stages_count == total_stages_count)):
-            order_paid_val = order_total_val
+            order_paid_usd = order_total_usd
             is_order_fully_paid = True
         else:
             if total_stages_count > 0:
-                order_paid_val = sum(float(s.amount) for s in paid_stages)
+                order_paid_usd = sum(_to_usd_num(s.amount, order) for s in paid_stages)
             else:
-                order_paid_val = sum(float(p.amount) for p in order_payments if p.status == Payment.Status.SUCCESS)
-            order_paid_val = min(order_total_val, order_paid_val) if order_total_val > 0 else order_paid_val
-            is_order_fully_paid = bool(order and order.status == 'completed') or (order_paid_val >= order_total_val and order_total_val > 0)
+                order_paid_usd = sum(_to_usd_num(p.amount, order) for p in order_payments if p.status == Payment.Status.SUCCESS)
+            order_paid_usd = round(min(order_total_usd, order_paid_usd) if order_total_usd > 0 else order_paid_usd, 2)
+            is_order_fully_paid = bool(order and order.status == 'completed') or (order_paid_usd >= order_total_usd and order_total_usd > 0)
 
-        order_remaining_val = max(0.0, round(order_total_val - order_paid_val, 2))
-
-        # Staff vs Admin Money Division Calculation for this Order
+        order_remaining_usd = max(0.0, round(order_total_usd - order_paid_usd, 2))
+        order_total_val = order_total_usd
+        order_paid_val = order_paid_usd
+        order_remaining_val = order_remaining_usd
         settlement_obj = Settlement.objects.filter(order=order).first() if order else None
         if settlement_obj:
-            staff_payout_val = float(settlement_obj.amount)
-            staff_payout_paid = float(settlement_obj.amount_paid or 0)
+            staff_payout_val = _to_usd_num(settlement_obj.amount, order)
+            staff_payout_paid = _to_usd_num(settlement_obj.amount_paid or 0, order)
             staff_payout_status = settlement_obj.status
-        elif order and (order.staff_payout_price or order.payout_price):
-            staff_payout_val = float(order.staff_payout_price or order.payout_price)
+        elif order and order.staff_payout_price is not None:
+            staff_payout_val = _to_usd_num(order.staff_payout_price, order)
             staff_payout_paid = 0.0
             staff_payout_status = 'pending'
         elif order and order.assigned_staff:
-            # Default standard 70% commission payout to assigned staff modeller
-            staff_payout_val = round(order_total_val * 0.70, 2)
+            staff_payout_val = _to_usd_num(order.calculate_staff_payout(), order)
             staff_payout_paid = 0.0
             staff_payout_status = 'pending'
         else:
@@ -587,9 +618,9 @@ def incoming_gateway_logs(request):
             staff_payout_paid = 0.0
             staff_payout_status = 'unassigned'
 
-        admin_margin_val = max(0.0, round(order_total_val - staff_payout_val, 2))
-        staff_percent = round((staff_payout_val / order_total_val) * 100) if order_total_val > 0 else 0
-        admin_percent = round((admin_margin_val / order_total_val) * 100) if order_total_val > 0 else 100
+        admin_margin_val = max(0.0, round(order_total_usd - staff_payout_val, 2))
+        staff_percent = round((staff_payout_val / order_total_usd) * 100) if order_total_usd > 0 else 0
+        admin_percent = round((admin_margin_val / order_total_usd) * 100) if order_total_usd > 0 else 100
 
         assigned_staff_name = f"{order.assigned_staff.first_name} {order.assigned_staff.last_name}".strip() or order.assigned_staff.username if (order and order.assigned_staff) else "Unassigned Modeller"
         assigned_staff_role = getattr(order.assigned_staff, 'role', 'CAD Designer') if (order and order.assigned_staff) else ""
@@ -605,7 +636,7 @@ def incoming_gateway_logs(request):
                 'label': s.label,
                 'percentage': float(s.percentage),
                 'amount': float(s.amount),
-                'amount_disp': _to_usd_str(s.amount),
+                'amount_disp': _to_usd_str(s.amount, order_curr),
                 'status': s.status,
                 'paid_at': s.paid_at.strftime('%b %d, %Y, %I:%M %p') if s.paid_at else None,
             })
@@ -627,8 +658,8 @@ def incoming_gateway_logs(request):
                 'item_title': item_title,
                 'client': client_name,
                 'client_email': client_email,
-                'amount': _to_usd_str(p.amount),
-                'amount_raw': float(p.amount),
+                'amount': _to_usd_str(p.amount, order_curr),
+                'amount_raw': _to_usd_num(p.amount, order),
                 'payment_type': p.payment_type,
                 'type': stage_label,
                 'ref': p.gateway_transaction_id or f"pay_tx_{p.id}",
@@ -660,7 +691,7 @@ def incoming_gateway_logs(request):
             order_status_display = "100% Fully Settled"
             raw_status = "paid"
         elif order_paid_val > 0:
-            order_status_display = f"Part Payment ({_to_usd_str(order_paid_val)} Paid)"
+            order_status_display = f"Part Payment ({_to_usd_str(order_paid_val, 'USD')} Paid)"
             raw_status = "partial"
         else:
             order_status_display = "Awaiting Payment"
@@ -676,7 +707,7 @@ def incoming_gateway_logs(request):
             'item_title': item_title,
             'client': client_name,
             'client_email': client_email,
-            'amount': _to_usd_str(order_total_val),
+            'amount': _to_usd_str(order_total_val, 'USD'),
             'amount_raw': order_total_val,
             'type': f"Custom Order ({total_stages_count} Stages)" if total_stages_count > 0 else "Custom Order",
             'ref': latest_txn['ref'] if latest_txn else f"ord_{order.id}",
@@ -693,11 +724,11 @@ def incoming_gateway_logs(request):
             'paid_stages_count': paid_stages_count,
             'total_stages_count': total_stages_count,
             'order_total_val': order_total_val,
-            'order_total_amount': _to_usd_str(order_total_val),
+            'order_total_amount': _to_usd_str(order_total_val, 'USD'),
             'order_paid_val': order_paid_val,
-            'order_paid_amount': _to_usd_str(order_paid_val),
+            'order_paid_amount': _to_usd_str(order_paid_val, 'USD'),
             'order_remaining_val': order_remaining_val,
-            'order_remaining_amount': _to_usd_str(order_remaining_val),
+            'order_remaining_amount': _to_usd_str(order_remaining_val, 'USD'),
             'is_order_fully_paid': is_order_fully_paid,
             'can_send_download': is_order_fully_paid,
             'download_enabled_by_admin': order.download_enabled_by_admin if order else False,
@@ -709,11 +740,11 @@ def incoming_gateway_logs(request):
             'assigned_staff_role': assigned_staff_role,
             'assigned_staff_id': assigned_staff_id,
             'staff_payout_val': staff_payout_val,
-            'staff_payout_amount': _to_usd_str(staff_payout_val),
+            'staff_payout_amount': _to_usd_str(staff_payout_val, 'USD'),
             'staff_payout_paid': staff_payout_paid,
             'staff_payout_status': staff_payout_status,
             'admin_margin_val': admin_margin_val,
-            'admin_margin_amount': _to_usd_str(admin_margin_val),
+            'admin_margin_amount': _to_usd_str(admin_margin_val, 'USD'),
             'staff_percent': staff_percent,
             'admin_percent': admin_percent,
         })
@@ -843,12 +874,13 @@ def incoming_gateway_logs(request):
             client_name = fe.contact_name or (f"{fe.client.first_name} {fe.client.last_name}".strip() or fe.client.username if fe.client else "Client")
             client_email = fe.contact_email or (fe.client.email if fe.client else "")
             is_usd = (fe.currency or 'USD').upper() == 'USD'
-            amt_raw = float(fe.agreed_price) * 86.85 if is_usd else float(fe.agreed_price)
-            amt_disp = f"₹{int(round(amt_raw)):,} (≈ ${float(fe.agreed_price):.2f} USD)" if is_usd else f"₹{int(round(amt_raw)):,}"
+            amt_usd = round(float(fe.agreed_price), 2) if is_usd else round(float(fe.agreed_price) / USD_TO_INR_RATE, 2)
+            amt_inr = int(round(amt_usd * USD_TO_INR_RATE))
+            amt_disp = f"${amt_usd:,.2f} (≈ ₹{amt_inr:,})"
             
             fe_status_display = "Converted to Order" if order_obj else ("Agreement Active" if fe.status == 'agreed' else fe.status.title())
-            fe_staff_payout = round(amt_raw * 0.70, 2)
-            fe_admin_margin = round(amt_raw * 0.30, 2)
+            fe_staff_payout = round(amt_usd * 0.70, 2)
+            fe_admin_margin = round(amt_usd * 0.30, 2)
             logs.append({
                 'id': f"FED-{fe.id}",
                 'entry_type': 'file_edit',
@@ -856,7 +888,7 @@ def incoming_gateway_logs(request):
                 'client_email': client_email,
                 'item_title': f"CAD File Edit #{fe.id} ({fe.original_file_format.upper()})",
                 'amount': amt_disp,
-                'amount_raw': round(amt_raw, 2),
+                'amount_raw': amt_usd,
                 'type': f"CAD Modification ({fe.original_file_format.upper()})",
                 'ref': f"fed_tx_{fe.id}",
                 'payment_method': "online",
@@ -935,7 +967,7 @@ def staff_catalog_sales(request):
 
         comm_rate = float(pur.product.commission_rate if (pur.product and pur.product.commission_rate is not None) else 20.0)
         admin_pct = int(round(comm_rate))
-        if admin_pct <= 0 or admin_pct >= 100:
+        if admin_pct < 0 or admin_pct >= 100:
             admin_pct = 20
         staff_pct = 100 - admin_pct
 
@@ -996,15 +1028,17 @@ class SettlementViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         user = self.request.user
         
-        # Auto-create missing settlements for completed orders
+        # Auto-create missing settlements for completed orders (or QC + client paid orders)
         completed_orders = Order.objects.filter(
-            status__in=[Order.Status.COMPLETED, 'delivered'],
             assigned_staff__isnull=False,
             is_deleted=False
+        ).filter(
+            Q(status__in=[Order.Status.COMPLETED, 'delivered']) |
+            Q(status=Order.Status.PREVIEW_READY, quality_approved=True, balance_paid=True)
         )
         for ord_obj in completed_orders:
             from decimal import Decimal
-            payout_val = ord_obj.staff_payout_price or ord_obj.payout_price or (ord_obj.total_price * Decimal('0.70'))
+            payout_val = ord_obj.staff_payout_price if ord_obj.staff_payout_price is not None else ord_obj.calculate_staff_payout()
             Settlement.objects.get_or_create(
                 order=ord_obj,
                 staff=ord_obj.assigned_staff,

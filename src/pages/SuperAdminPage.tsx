@@ -87,8 +87,8 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
               id: item.id.toString(),
               name: `${item.first_name || ''} ${item.last_name || ''}`.trim() || item.username,
               email: item.email,
-              phone: item.phone_number || '+91 98765 00000',
-              avatar: item.profile_photo || localMatch?.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
+              phone: item.phone_number || '',
+              avatar: item.profile_photo || '',
               role: item.specialty_tags || 'CAD Modeller',
               status: item.is_active_staff ? 'active' : 'inactive',
               maxJobLimit: item.max_concurrent_jobs || 2,
@@ -157,6 +157,20 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
     appStore.saveNotifications(updated);
   };
 
+  const handleAddNotification = (notif: Omit<AdminNotification, 'id' | 'timestamp' | 'read'>) => {
+    const newNotif: AdminNotification = {
+      ...notif,
+      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      read: false,
+    };
+    setNotifications((prev) => {
+      const updated = [newNotif, ...prev].slice(0, 40);
+      appStore.saveNotifications(updated);
+      return updated;
+    });
+  };
+
   const handlePostAnnouncement = (title: string, message: string) => {
     const newNotif: AdminNotification = {
       id: `notif-${Date.now()}`,
@@ -179,6 +193,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
       notifications={notifications}
       onMarkNotificationRead={handleMarkNotificationRead}
       onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+      onAddNotification={handleAddNotification}
       onExitAdmin={() => logout()}
     >
       {activeModule === 'overview' && (

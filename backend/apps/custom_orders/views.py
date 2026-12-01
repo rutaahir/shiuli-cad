@@ -126,15 +126,24 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
         return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
+        from .services import cleanup_expired_unpaid_custom_orders
+        try:
+            cleanup_expired_unpaid_custom_orders()
+        except Exception:
+            pass
+
         user = self.request.user
         if not user or not user.is_authenticated:
             return CustomRequest.objects.none()
 
         mode = self.request.query_params.get('request_mode')
+        include_expired = str(self.request.query_params.get('include_expired', '')).lower() in ['1', 'true', 'yes']
 
-        # Admin and Staff (Lead CAD Engineers) can view all custom design requests
+        # Admin and Staff (Lead CAD Engineers) can view all active custom design requests
         if getattr(user, 'role', None) in ['admin', 'staff'] or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
             qs = CustomRequest.objects.all().order_by('-created_at')
+            if self.action == 'list' and not include_expired:
+                qs = qs.exclude(status=CustomRequest.Status.EXPIRED)
             if mode:
                 qs = qs.filter(request_mode=mode)
             return qs
@@ -251,9 +260,17 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
         custom_req = self.get_object()
         price = request.data.get('price')
         message_text = request.data.get('message', '')
+        adv_pct_raw = request.data.get('advance_payment_percentage')
 
         if not price:
             return Response({"error": "Price quote is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if adv_pct_raw is not None and str(adv_pct_raw).strip() != '':
+            try:
+                adv_pct = round(min(100.0, max(1.0, float(adv_pct_raw))), 2)
+                custom_req.advance_payment_percentage = Decimal(str(adv_pct))
+            except (ValueError, TypeError):
+                return Response({"error": "Invalid advance_payment_percentage value."}, status=status.HTTP_400_BAD_REQUEST)
 
         f_price = float(price)
         if f_price > 500:
@@ -263,6 +280,7 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
             usd_val = round(f_price, 2)
             inr_val = int(round(f_price * 86.85))
 
+        eff_adv = custom_req.get_effective_advance_percentage()
         disp = f"${usd_val:.2f} USD (≈ ₹{inr_val:,})"
 
         custom_req.agreed_price = price
@@ -272,14 +290,14 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
         NegotiationMessage.objects.create(
             request=custom_req,
             sender_type=NegotiationMessage.SenderType.ADMIN,
-            message=message_text or f"Official Quote issued: {disp}",
+            message=message_text or f"Official Quote issued: {disp} • {eff_adv:g}% Advance to confirm",
             offered_price=price
         )
 
         create_notification(
             recipient=custom_req.client,
             title="Design Quote Ready!",
-            body=f"Studio sent an official quote of {disp} for Custom Request #{custom_req.id}.",
+            body=f"Studio sent an official quote of {disp} ({eff_adv:g}% advance required to start) for Custom Request #{custom_req.id}.",
             notification_type="quote_received",
             related_order=None
         )
@@ -292,11 +310,19 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
         custom_req = self.get_object()
         counter_price = request.data.get('price')
         message_text = request.data.get('message', '')
+        adv_pct_raw = request.data.get('advance_payment_percentage')
 
         if not message_text and not counter_price:
             return Response({"error": "Message or counter-offer price is required."}, status=status.HTTP_400_BAD_REQUEST)
 
         sender_type = NegotiationMessage.SenderType.ADMIN if getattr(request.user, 'role', None) in ['admin', 'staff'] else NegotiationMessage.SenderType.CLIENT
+
+        if sender_type == NegotiationMessage.SenderType.ADMIN and adv_pct_raw is not None and str(adv_pct_raw).strip() != '':
+            try:
+                adv_pct = round(min(100.0, max(1.0, float(adv_pct_raw))), 2)
+                custom_req.advance_payment_percentage = Decimal(str(adv_pct))
+            except (ValueError, TypeError):
+                return Response({"error": "Invalid advance_payment_percentage value."}, status=status.HTTP_400_BAD_REQUEST)
 
         custom_req.status = CustomRequest.Status.NEGOTIATING
         if counter_price:
@@ -369,24 +395,38 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
             if is_admin and latest_offer.sender_type == NegotiationMessage.SenderType.ADMIN:
                 return Response({"error": "You cannot accept your own quote. Awaiting client decision."}, status=status.HTTP_400_BAD_REQUEST)
 
+        if is_admin and request.data.get('advance_payment_percentage') not in [None, '']:
+            try:
+                adv_override = round(min(100.0, max(1.0, float(request.data.get('advance_payment_percentage')))), 2)
+                custom_req.advance_payment_percentage = Decimal(str(adv_override))
+            except (ValueError, TypeError):
+                return Response({"error": "Invalid advance_payment_percentage value."}, status=status.HTTP_400_BAD_REQUEST)
+
         custom_req.status = CustomRequest.Status.AGREED
+        custom_req.agreed_at = timezone.now()
         if latest_offer and latest_offer.offered_price:
             custom_req.agreed_price = latest_offer.offered_price
         elif not custom_req.agreed_price:
             custom_req.agreed_price = custom_req.estimated_price_shown or 100.00
         custom_req.save()
 
-        # Automatically create Order & default payment stages if not existing, and release to staff job pool
+        # Create Order & dynamic payment stages in AWAITING_PAYMENT.
+        # IMPORTANT: Do NOT mark IN_DESIGN or release to staff pool until client pays the advance!
         from apps.payments.models import OrderPaymentStage
+        from apps.payments.services import compute_payment_stage_splits
+
         total_price = float(custom_req.agreed_price)
         comm_pct = custom_req.admin_commission_percentage if custom_req.admin_commission_percentage is not None else 20.00
         payout_price = round(total_price * (100.0 - float(comm_pct)) / 100.0, 2)
-        advance_amount = round(total_price * 0.10, 2)
+        adv_pct = custom_req.get_effective_advance_percentage()
+        splits = compute_payment_stage_splits(total_price, advance_pct=adv_pct, custom_request=custom_req)
+        advance_amount = splits[0]["amount"]
         is_usd = total_price <= 500
         order_currency = "USD" if is_usd else "INR"
         orig_price_usd = total_price if is_usd else round(total_price / 86.85, 2)
 
-        if not hasattr(custom_req, 'order') or not custom_req.order:
+        existing_order = getattr(custom_req, 'order', None)
+        if not existing_order or getattr(existing_order, 'is_deleted', False):
             order = Order.objects.create(
                 client=custom_req.client,
                 order_type=Order.OrderType.CUSTOM,
@@ -398,30 +438,106 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
                 admin_commission_percentage=comm_pct,
                 staff_payout_price=payout_price,
                 advance_amount=advance_amount,
+                advance_paid=False,
                 deadline_hours=72,
-                status=Order.Status.IN_DESIGN,
-                unassigned_since=timezone.now()
+                status=Order.Status.AWAITING_PAYMENT,
             )
-            OrderPaymentStage.objects.create(order=order, label="Booking Confirmation", percentage=10.0, amount=advance_amount, order_index=0, trigger_type="immediate", status=OrderPaymentStage.Status.DUE)
-            OrderPaymentStage.objects.create(order=order, label="Design Approval Milestone", percentage=30.0, amount=round(total_price * 0.30, 2), order_index=1, trigger_type="on_design_approval", status=OrderPaymentStage.Status.LOCKED)
-            OrderPaymentStage.objects.create(order=order, label="Final CAD Delivery", percentage=60.0, amount=round(total_price * 0.60, 2), order_index=2, trigger_type="on_final_delivery", status=OrderPaymentStage.Status.LOCKED)
+            for stg_spec in splits:
+                OrderPaymentStage.objects.create(
+                    order=order,
+                    label=stg_spec["label"],
+                    percentage=stg_spec["percentage"],
+                    amount=stg_spec["amount"],
+                    order_index=stg_spec["order_index"],
+                    trigger_type=stg_spec["trigger_type"],
+                    status=OrderPaymentStage.Status.DUE if stg_spec["order_index"] == 0 else OrderPaymentStage.Status.LOCKED,
+                )
         else:
-            order = custom_req.order
-            order.total_price = total_price
-            order.currency = order_currency
-            order.original_price_usd = orig_price_usd
-            order.exchange_rate = 86.85
-            order.admin_commission_percentage = comm_pct
-            order.staff_payout_price = payout_price
-            order.advance_amount = advance_amount
-            order.status = Order.Status.IN_DESIGN
-            order.unassigned_since = timezone.now()
-            order.save()
+            order = existing_order
+            if not order.advance_paid:
+                order.total_price = total_price
+                order.currency = order_currency
+                order.original_price_usd = orig_price_usd
+                order.exchange_rate = 86.85
+                order.admin_commission_percentage = comm_pct
+                order.staff_payout_price = payout_price
+                order.advance_amount = advance_amount
+                order.status = Order.Status.AWAITING_PAYMENT
+                order.save()
+                order.payment_stages.all().delete()
+                for stg_spec in splits:
+                    OrderPaymentStage.objects.create(
+                        order=order,
+                        label=stg_spec["label"],
+                        percentage=stg_spec["percentage"],
+                        amount=stg_spec["amount"],
+                        order_index=stg_spec["order_index"],
+                        trigger_type=stg_spec["trigger_type"],
+                        status=OrderPaymentStage.Status.DUE if stg_spec["order_index"] == 0 else OrderPaymentStage.Status.LOCKED,
+                    )
 
-        release_order_to_pool(order)
+        create_notification(
+            recipient=custom_req.client,
+            title=f"Quote Confirmed — Pay {adv_pct:g}% Advance to Begin",
+            body=f"Price confirmed for Request #{custom_req.id}. Please complete your {adv_pct:g}% advance payment within 30 days to activate your order.",
+            notification_type="order_configured",
+            related_order=order
+        )
 
         return Response({
-            "message": "Quote accepted! Order created and released to Staff Job Pool.",
+            "message": f"Quote accepted! Order created awaiting {adv_pct:g}% advance payment.",
+            "request": CustomRequestSerializer(custom_req, context={'request': request}).data
+        })
+
+    # ADMIN CUSTOMIZE ADVANCE / FIRST-PAY PERCENTAGE (1-100%) BEFORE OR AFTER QUOTE AGREEMENT (WHILE UNPAID)
+    @action(detail=True, methods=['post', 'patch'], permission_classes=[IsStaffOrAdmin], url_path='set-advance-percentage')
+    def set_advance_percentage(self, request, pk=None):
+        from apps.payments.models import OrderPaymentStage
+        from apps.payments.services import compute_payment_stage_splits
+
+        custom_req = self.get_object()
+        raw_pct = request.data.get('advance_payment_percentage')
+        if raw_pct is None or str(raw_pct).strip() == '':
+            return Response({"error": "advance_payment_percentage is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            adv_pct = round(float(raw_pct), 2)
+        except (ValueError, TypeError):
+            return Response({"error": "Invalid advance percentage."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if adv_pct < 1 or adv_pct > 100:
+            return Response({"error": "Advance payment percentage must be between 1% and 100%."}, status=status.HTTP_400_BAD_REQUEST)
+
+        existing_order = getattr(custom_req, 'order', None)
+        if existing_order and not existing_order.is_deleted and (
+            existing_order.advance_paid
+            or existing_order.payment_stages.filter(status=OrderPaymentStage.Status.PAID).exists()
+        ):
+            return Response({"error": "Cannot modify advance percentage after client has already made a payment."}, status=status.HTTP_400_BAD_REQUEST)
+
+        custom_req.advance_payment_percentage = Decimal(str(adv_pct))
+        custom_req.save(update_fields=['advance_payment_percentage'])
+
+        if existing_order and not existing_order.is_deleted:
+            total_price = float(existing_order.total_price or custom_req.agreed_price or 0)
+            splits = compute_payment_stage_splits(total_price, advance_pct=adv_pct, custom_request=custom_req)
+            existing_order.advance_amount = splits[0]["amount"]
+            existing_order.status = Order.Status.AWAITING_PAYMENT
+            existing_order.save(update_fields=['advance_amount', 'status'])
+            existing_order.payment_stages.all().delete()
+            for stg_spec in splits:
+                OrderPaymentStage.objects.create(
+                    order=existing_order,
+                    label=stg_spec["label"],
+                    percentage=stg_spec["percentage"],
+                    amount=stg_spec["amount"],
+                    order_index=stg_spec["order_index"],
+                    trigger_type=stg_spec["trigger_type"],
+                    status=OrderPaymentStage.Status.DUE if stg_spec["order_index"] == 0 else OrderPaymentStage.Status.LOCKED,
+                )
+
+        return Response({
+            "message": f"Advance payment updated to {adv_pct:g}%.",
             "request": CustomRequestSerializer(custom_req, context={'request': request}).data
         })
 
@@ -440,13 +556,14 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
         deadline_hours = int(request.data.get('deadline_hours', 72))
         stages_data = request.data.get('payment_stages')
 
-        # Default payment plan if not specified: Booking 10%, Mid 30%, Final 60%
+        # Default dynamic payment plan based on request/platform advance percentage
         if not stages_data or not isinstance(stages_data, list):
-            stages_data = [
-                {"label": "Booking Advance (10%)", "percentage": 10.0, "trigger_type": "immediate"},
-                {"label": "Mid-Project Review (30%)", "percentage": 30.0, "trigger_type": "on_design_approval"},
-                {"label": "Final CAD Delivery (60%)", "percentage": 60.0, "trigger_type": "on_final_delivery"},
-            ]
+            from apps.payments.services import compute_payment_stage_splits
+            stages_data = compute_payment_stage_splits(
+                float(custom_req.agreed_price),
+                advance_pct=custom_req.get_effective_advance_percentage(),
+                custom_request=custom_req,
+            )
 
         # Verify percentages sum to 100%
         total_percentage = sum(float(s.get('percentage', 0)) for s in stages_data)
@@ -571,6 +688,12 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
                 custom_req.agreed_price = Decimal(str(data['agreed_price']))
             except Exception:
                 pass
+        if 'advance_payment_percentage' in data and data['advance_payment_percentage'] not in [None, '']:
+            try:
+                adv_val = round(min(100.0, max(1.0, float(data['advance_payment_percentage']))), 2)
+                custom_req.advance_payment_percentage = Decimal(str(adv_val))
+            except Exception:
+                pass
         if 'admin_call_notes' in data:
             custom_req.admin_call_notes = data.get('admin_call_notes', '')
 
@@ -661,6 +784,12 @@ class OrderViewSet(viewsets.ModelViewSet):
         return ClientOrderSerializer
 
     def get_queryset(self):
+        from .services import cleanup_expired_unpaid_custom_orders
+        try:
+            cleanup_expired_unpaid_custom_orders()
+        except Exception:
+            pass
+
         user = self.request.user
         queryset = Order.objects.all().select_related('client', 'assigned_staff', 'product', 'custom_request', 'file_edit_request').prefetch_related('milestones', 'deliverables', 'payment_stages')
 
@@ -742,8 +871,17 @@ class OrderViewSet(viewsets.ModelViewSet):
                         is_deleted=False
                     ).order_by('-created_at')
 
-            # General admin listing: strictly exclude deleted orders
-            return queryset.filter(is_deleted=False).order_by('-created_at')
+            # General admin listing: strictly exclude deleted orders and unpaid awaiting-payment custom orders
+            include_unpaid = str(self.request.query_params.get('include_unpaid', '')).lower() in ['1', 'true', 'yes']
+            qs = queryset.filter(is_deleted=False)
+            if not include_unpaid:
+                qs = qs.exclude(
+                    order_type=Order.OrderType.CUSTOM,
+                    status=Order.Status.AWAITING_PAYMENT,
+                    advance_paid=False,
+                    balance_paid=False,
+                )
+            return qs.order_by('-created_at')
         
         # All authenticated clients/customers see their own non-deleted orders
         return queryset.filter(client=user, is_deleted=False).order_by('-created_at')
@@ -751,6 +889,12 @@ class OrderViewSet(viewsets.ModelViewSet):
     # STAGE 6 — JOB POOL FOR ELIGIBLE STAFF (PRICE STRIPPED)
     @action(detail=False, methods=['get'], permission_classes=[IsStaff], url_path='pool')
     def pool(self, request):
+        from .services import cleanup_expired_unpaid_custom_orders
+        try:
+            cleanup_expired_unpaid_custom_orders()
+        except Exception:
+            pass
+
         staff_profile = getattr(request.user, 'staff_profile', None)
         max_jobs = staff_profile.max_concurrent_jobs if staff_profile else 2
 
@@ -769,26 +913,6 @@ class OrderViewSet(viewsets.ModelViewSet):
                 "pool_orders": []
             })
 
-        # Auto-sync any existing CustomRequests in AGREED state that don't have an Order or whose Order is not in pool yet
-        agreed_reqs = CustomRequest.objects.filter(status=CustomRequest.Status.AGREED, order__isnull=True)
-        for req in agreed_reqs:
-            total_price = float(req.agreed_price or req.estimated_price_shown or 100.00)
-            advance_amount = round(total_price * 0.10, 2)
-            ord_obj = Order.objects.create(
-                client=req.client,
-                order_type=Order.OrderType.CUSTOM,
-                custom_request=req,
-                total_price=total_price,
-                advance_amount=advance_amount,
-                deadline_hours=72,
-                status=Order.Status.IN_DESIGN,
-                unassigned_since=timezone.now()
-            )
-            from apps.payments.models import OrderPaymentStage
-            OrderPaymentStage.objects.create(order=ord_obj, label="Booking Confirmation", percentage=10.0, amount=advance_amount, order_index=0, trigger_type="immediate", status=OrderPaymentStage.Status.DUE)
-            OrderPaymentStage.objects.create(order=ord_obj, label="Design Approval Milestone", percentage=30.0, amount=round(total_price * 0.30, 2), order_index=1, trigger_type="on_design_approval", status=OrderPaymentStage.Status.LOCKED)
-            OrderPaymentStage.objects.create(order=ord_obj, label="Final CAD Delivery", percentage=60.0, amount=round(total_price * 0.60, 2), order_index=2, trigger_type="on_final_delivery", status=OrderPaymentStage.Status.LOCKED)
-
         # Auto-sync any existing FileEditRequests in AGREED state into staff job pool
         try:
             from apps.file_edits.models import FileEditRequest
@@ -799,9 +923,10 @@ class OrderViewSet(viewsets.ModelViewSet):
         except Exception as fe_sync_err:
             logger.warning(f"Error auto-syncing agreed file edits into pool: {fe_sync_err}")
 
-        # Release any unassigned orders linked to agreed custom requests or file edits to IN_DESIGN
+        # Only release PAID custom orders (advance_paid=True) or agreed file edits to IN_DESIGN
         Order.objects.filter(
             custom_request__status=CustomRequest.Status.AGREED,
+            advance_paid=True,
             assigned_staff__isnull=True,
             status=Order.Status.AWAITING_PAYMENT,
             is_deleted=False
@@ -814,7 +939,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             is_deleted=False
         ).update(status=Order.Status.IN_DESIGN, unassigned_since=timezone.now())
 
-        # Ensure any pool orders with total_price <= 500 have currency='USD' and proper staff_payout_price ($20 total -> $16 payout after 20% commission)
+        # Ensure any pool orders with total_price <= 500 have currency='USD' and proper staff_payout_price
         for o in Order.objects.filter(status=Order.Status.IN_DESIGN, assigned_staff__isnull=True, is_deleted=False):
             t_price = float(o.total_price or 0.0)
             if 0 < t_price <= 500:
@@ -832,6 +957,10 @@ class OrderViewSet(viewsets.ModelViewSet):
             status=Order.Status.IN_DESIGN,
             assigned_staff__isnull=True,
             is_deleted=False
+        ).exclude(
+            order_type=Order.OrderType.CUSTOM,
+            advance_paid=False,
+            balance_paid=False,
         ).order_by('unassigned_since', '-created_at')
 
         # Use StaffOrderSerializer (Price completely absent)
@@ -1365,6 +1494,21 @@ class OrderViewSet(viewsets.ModelViewSet):
             order.quality_approved = True
             order.admin_review_notes = notes
             order.save(update_fields=['status', 'quality_approved', 'admin_review_notes', 'handed_over_at'] if order.handed_over_at else ['status', 'quality_approved', 'admin_review_notes'])
+
+            if order.status == Order.Status.COMPLETED and order.assigned_staff:
+                try:
+                    from apps.payments.models import Settlement
+                    payout_val = order.staff_payout_price if order.staff_payout_price is not None else order.calculate_staff_payout()
+                    Settlement.objects.get_or_create(
+                        order=order,
+                        staff=order.assigned_staff,
+                        defaults={
+                            'amount': payout_val,
+                            'status': Settlement.Status.PENDING
+                        }
+                    )
+                except Exception:
+                    pass
 
             OrderMilestone.objects.create(order=order, stage=f"3D CAD Preview v{order.current_version} Approved by Admin QC")
 

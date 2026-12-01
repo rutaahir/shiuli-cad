@@ -48,7 +48,7 @@ const DEFAULT_STAFF: StaffMember[] = [
     name: 'Harshil Shah',
     email: 'shahharshil313@gmail.com',
     phone: '+91 98765 00000',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+    avatar: '',
     role: 'MatrixGold Specialist',
     status: 'active',
     maxJobLimit: 3,
@@ -63,7 +63,7 @@ const DEFAULT_STAFF: StaffMember[] = [
     name: 'Rahul Sharma',
     email: 'rahul@shiuli.com',
     phone: '+91 98765 43210',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
+    avatar: '',
     role: 'Diamond, Solitaire Rings, 3D Rhino',
     status: 'active',
     maxJobLimit: 3,
@@ -78,7 +78,7 @@ const DEFAULT_STAFF: StaffMember[] = [
     name: 'Ananya Patel',
     email: 'ananya@shiuli.com',
     phone: '+91 98765 43211',
-    avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=200&q=80',
+    avatar: '',
     role: 'Modern, Antique Necklaces, Matrix Gold',
     status: 'active',
     maxJobLimit: 2,
@@ -293,7 +293,10 @@ export const appStore = {
 
   // Notifications
   getNotifications(): AdminNotification[] {
-    return getStored<AdminNotification[]>(KEYS.NOTIFICATIONS, []);
+    const raw = getStored<AdminNotification[]>(KEYS.NOTIFICATIONS, []);
+    return raw.filter(
+      (n) => n.title !== 'Staff Profile Photo Updated' && !String(n.id || '').startsWith('photo-update-')
+    );
   },
   saveNotifications(notes: AdminNotification[]) {
     setStored(KEYS.NOTIFICATIONS, notes);

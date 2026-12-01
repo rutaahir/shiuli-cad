@@ -96,6 +96,12 @@ interface CustomRequestItem {
   status: string;
   submission_intent?: 'quote_only' | 'place_order' | string;
   agreed_price?: string | number;
+  advance_payment_percentage?: string | number | null;
+  effective_advance_percentage?: number;
+  agreed_at?: string | null;
+  expires_at?: string | null;
+  days_remaining_to_expire?: number | null;
+  order?: any;
   created_at: string;
   
   // Specifications
@@ -168,6 +174,9 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
   const [selectedReqId, setSelectedReqId] = useState<number | null>(null);
   const selectedReqIdRef = useRef<number | null>(null);
   const [quoteInput, setQuoteInput] = useState<number | ''>('');
+  const [defaultAdvancePct, setDefaultAdvancePct] = useState<number>(40);
+  const [advancePctInput, setAdvancePctInput] = useState<number | ''>(40);
+  const [isSavingAdvPct, setIsSavingAdvPct] = useState<boolean>(false);
   const [textMessageInput, setTextMessageInput] = useState<string>('');
   const [isSending, setIsSending] = useState(false);
   const [adminNotesDraft, setAdminNotesDraft] = useState<string>('');
@@ -260,9 +269,11 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
         if (r.id) mergedMap.set(String(r.id), r);
       });
 
-      const combined: CustomRequestItem[] = Array.from(mergedMap.values()).sort(
-        (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
-      );
+      const combined: CustomRequestItem[] = Array.from(mergedMap.values())
+        .filter((r) => r.status !== 'expired')
+        .sort(
+          (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+        );
 
       // Cache verified DB requests into local appStore
       if (dbRequests.length > 0) {
@@ -339,6 +350,15 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
 
   useEffect(() => {
     fetchRequests(false);
+    api.getPlatformSettings()
+      .then((plat) => {
+        const adv = Number(plat?.advance_payment_percentage);
+        if (!isNaN(adv) && adv > 0) {
+          setDefaultAdvancePct(adv);
+          setAdvancePctInput(adv);
+        }
+      })
+      .catch(() => {});
     const interval = setInterval(() => {
       fetchRequests(true);
     }, 10000);
@@ -347,13 +367,15 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
 
   const activeReq = requests.find((r) => r.id === selectedReqId) || requests[0];
 
-  // Synchronize admin notes input when activeReq changes
+  // Synchronize admin notes and advance percentage input when activeReq changes
   useEffect(() => {
     if (activeReq) {
       setAdminNotesDraft(activeReq.admin_call_notes || '');
       setNotesSaveStatus(null);
+      const effAdv = Number(activeReq.effective_advance_percentage ?? activeReq.advance_payment_percentage ?? defaultAdvancePct);
+      setAdvancePctInput(!isNaN(effAdv) && effAdv > 0 ? effAdv : defaultAdvancePct);
     }
-  }, [activeReq?.id, activeReq?.admin_call_notes]);
+  }, [activeReq?.id, activeReq?.admin_call_notes, activeReq?.advance_payment_percentage, activeReq?.effective_advance_percentage, defaultAdvancePct]);
 
   const handleSaveAdminNotes = async () => {
     if (!activeReq) return;
@@ -532,11 +554,13 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
     setIsSending(true);
     try {
       try { await api.ensureAdminToken(); } catch {}
+      const clampedAdv = advancePctInput !== '' ? Math.min(100, Math.max(1, Number(advancePctInput) || defaultAdvancePct)) : defaultAdvancePct;
       const updated = await api.request<CustomRequestItem>(`/custom-requests/${activeReq.id}/quote/`, {
         method: 'POST',
         body: JSON.stringify({
           price: quoteInput ? Number(quoteInput) : undefined,
           message: textMessageInput,
+          advance_payment_percentage: clampedAdv,
         }),
       });
 
@@ -550,12 +574,31 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
     }
   };
 
+  const handleSaveAdvancePct = async (reqId: number) => {
+    const clampedAdv = Math.min(100, Math.max(1, Number(advancePctInput) || defaultAdvancePct));
+    setIsSavingAdvPct(true);
+    try {
+      const res = await api.setCustomRequestAdvancePercentage(reqId, clampedAdv);
+      if (res?.request) {
+        setRequests((prev) => prev.map((r) => (r.id === reqId ? res.request : r)));
+      } else {
+        await fetchRequests(true);
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update advance payment percentage');
+    } finally {
+      setIsSavingAdvPct(false);
+    }
+  };
+
   const handleAcceptClientOffer = async (reqId: number) => {
     setIsSending(true);
     try {
       try { await api.ensureAdminToken(); } catch {}
+      const clampedAdv = advancePctInput !== '' ? Math.min(100, Math.max(1, Number(advancePctInput) || defaultAdvancePct)) : defaultAdvancePct;
       await api.request(`/custom-requests/${reqId}/accept-quote/`, {
         method: 'POST',
+        body: JSON.stringify({ advance_payment_percentage: clampedAdv }),
       });
       fetchRequests();
     } catch (err: any) {
@@ -1685,15 +1728,75 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
               {/* 4. COMPACT ACTION DOCK (Send Quote or Accept Offer) */}
               {(() => {
                 if (activeReq.status === 'agreed' || activeReq.status === 'in_progress') {
+                  const effAdv = Number(activeReq.effective_advance_percentage ?? activeReq.advance_payment_percentage ?? defaultAdvancePct);
+                  const orderObj = activeReq.order;
+                  const orderPaid = Boolean(
+                    orderObj?.advance_paid ||
+                    orderObj?.is_fully_paid ||
+                    (orderObj?.payment_stages || []).some((s: any) => s.status === 'paid')
+                  );
+                  const finalUsd = toUSD(activeReq.agreed_price || activeReq.estimated_price_shown);
+                  const advUsd = Math.round(finalUsd * (effAdv / 100) * 100) / 100;
+                  const advInr = Math.round(advUsd * 86.85);
+                  const daysLeft = activeReq.days_remaining_to_expire ?? 30;
+
                   return (
-                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                        <span className="font-bold">Agreed &amp; Contract Locked</span>
+                    <div className="space-y-2.5">
+                      <div className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${orderPaid ? 'bg-emerald-50 border-emerald-200 text-emerald-950' : 'bg-amber-50 border-amber-300 text-amber-950'}`}>
+                        <div className="flex items-start gap-2">
+                          {orderPaid ? (
+                            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                          ) : (
+                            <Clock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                          )}
+                          <div>
+                            <div className="font-bold">
+                              {orderPaid
+                                ? 'Advance Paid — Active in Master Orders & Staff Pool'
+                                : `Agreed • Awaiting Client ${effAdv}% Advance Payment`}
+                            </div>
+                            {!orderPaid && (
+                              <div className="text-[11px] text-amber-800 mt-0.5">
+                                Order stays hidden from Master Orders &amp; Admin Income until client pays <strong>${advUsd.toFixed(2)} (≈ ₹{advInr.toLocaleString('en-IN')})</strong>. Auto-removes in <strong>{daysLeft} {daysLeft === 1 ? 'day' : 'days'}</strong> if unpaid.
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <div className="font-mono font-bold text-xs bg-white px-3 py-1.5 rounded-lg border border-[#E8D7B7] shrink-0 text-[#17243B]">
+                          Final: {formatDualAdmin(activeReq.agreed_price || activeReq.estimated_price_shown)}
+                        </div>
                       </div>
-                      <div className="font-mono font-bold text-xs bg-white px-3 py-1 rounded-lg border border-emerald-300">
-                        Final Price: ${formatUSD(activeReq.agreed_price || activeReq.estimated_price_shown)} USD
-                      </div>
+
+                      {!orderPaid && (
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-[#E8D7B7] flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-[#17243B]">First / Advance Pay %:</span>
+                            <div className="relative w-24">
+                              <input
+                                type="number"
+                                min={1}
+                                max={100}
+                                value={advancePctInput}
+                                onChange={(e) => setAdvancePctInput(e.target.value ? Math.min(100, Math.max(1, Number(e.target.value))) : '')}
+                                className="w-full pl-2.5 pr-6 py-1 text-xs rounded-lg bg-white border border-[#E8D7B7] font-mono font-bold text-[#17243B] focus:outline-none focus:border-[#C9A227]"
+                              />
+                              <span className="absolute right-2 top-1 text-[11px] text-slate-400 font-bold">%</span>
+                            </div>
+                            <span className="text-[11px] text-[#6B7280] font-mono">
+                              = ${(finalUsd * ((Number(advancePctInput) || effAdv) / 100)).toFixed(2)} (≈ ₹{Math.round(finalUsd * ((Number(advancePctInput) || effAdv) / 100) * 86.85).toLocaleString('en-IN')})
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveAdvancePct(activeReq.id)}
+                            disabled={isSavingAdvPct}
+                            className="px-3 py-1.5 rounded-lg bg-[#17243B] hover:bg-[#1E3A8A] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            {isSavingAdvPct ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                            <span>Update Advance %</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 }
@@ -1703,15 +1806,23 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                     ? activeReq.messages[activeReq.messages.length - 1]
                     : null;
                 const isClientOffer = latestMsg && latestMsg.sender_type === 'client';
+                const previewUsd = quoteInput !== '' ? Number(quoteInput) : toUSD(activeReq.agreed_price || activeReq.estimated_price_shown || 0);
+                const previewInr = Math.round(previewUsd * 86.85);
+                const activeAdvPct = advancePctInput !== '' ? Number(advancePctInput) : defaultAdvancePct;
+                const previewAdvUsd = Math.round(previewUsd * (activeAdvPct / 100) * 100) / 100;
+                const previewAdvInr = Math.round(previewAdvUsd * 86.85);
 
                 return (
                   <div className="bg-slate-50 border border-[#E8D7B7] p-3 rounded-xl space-y-2.5">
                     {/* Client Counter Offer Banner */}
                     {isClientOffer && (
-                      <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 flex items-center justify-between gap-2 text-xs">
+                      <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-1.5 text-amber-950">
                           <MessageSquare className="w-4 h-4 text-amber-700 shrink-0" />
-                          <span>Client Counter: <strong>${formatUSD(latestMsg.offered_price)} USD</strong></span>
+                          <span>
+                            Client Counter: <strong>{formatDualAdmin(latestMsg.offered_price)}</strong>
+                            <span className="ml-2 text-[11px] text-amber-800">({activeAdvPct}% 1st pay)</span>
+                          </span>
                         </div>
                         <button
                           type="button"
@@ -1720,46 +1831,89 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                           className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                         >
                           {isSending ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                          <span>Accept Offer</span>
+                          <span>Accept Offer ({activeAdvPct}% Adv)</span>
                         </button>
                       </div>
                     )}
 
                     {/* Form */}
-                    <form onSubmit={handleSendQuote} className="flex flex-col sm:flex-row items-center gap-2">
-                      <div className="relative w-full sm:w-36 shrink-0">
-                        <span className="absolute left-2.5 top-2 text-slate-400 text-xs">$</span>
+                    <form onSubmit={handleSendQuote} className="space-y-2">
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="relative w-28">
+                            <span className="absolute left-2.5 top-2 text-slate-400 text-xs font-bold">$</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={quoteInput}
+                              onChange={(e) => setQuoteInput(e.target.value ? Number(e.target.value) : '')}
+                              placeholder={String(activeReq.agreed_price ? toUSD(activeReq.agreed_price).toFixed(0) : (activeReq.estimated_price_shown ? toUSD(activeReq.estimated_price_shown).toFixed(0) : '250'))}
+                              className="w-full pl-6 pr-2 py-1.5 text-xs rounded-xl bg-white border border-[#E8D7B7] font-mono font-bold text-[#17243B] focus:outline-none focus:border-[#C9A227]"
+                            />
+                          </div>
+
+                          {/* Live USD -> INR Conversion Badge beside dollar input */}
+                          <div
+                            className="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-[#E8D7B7] text-[11px] font-mono font-bold text-[#17243B] whitespace-nowrap"
+                            title="Live USD to INR equivalent shown to customer"
+                          >
+                            {quoteInput !== '' ? (
+                              <>≈ ₹{Math.round(Number(quoteInput) * 86.85).toLocaleString('en-IN')} INR</>
+                            ) : previewUsd > 0 ? (
+                              <span className="text-slate-500">≈ ₹{previewInr.toLocaleString('en-IN')}</span>
+                            ) : (
+                              <span className="text-slate-400">₹0 INR</span>
+                            )}
+                          </div>
+
+                          {/* Advance / First Pay % Input */}
+                          <div className="relative w-20" title="First / Advance payment percentage">
+                            <input
+                              type="number"
+                              min={1}
+                              max={100}
+                              value={advancePctInput}
+                              onChange={(e) => setAdvancePctInput(e.target.value ? Math.min(100, Math.max(1, Number(e.target.value))) : '')}
+                              className="w-full pl-2.5 pr-6 py-1.5 text-xs rounded-xl bg-white border border-[#E8D7B7] font-mono font-bold text-[#17243B] focus:outline-none focus:border-[#C9A227]"
+                            />
+                            <span className="absolute right-2 top-1.5 text-[11px] text-slate-400 font-bold">%</span>
+                          </div>
+                        </div>
+
                         <input
-                          type="number"
-                          value={quoteInput}
-                          onChange={(e) => setQuoteInput(e.target.value ? Number(e.target.value) : '')}
-                          placeholder={String(activeReq.agreed_price ? toUSD(activeReq.agreed_price).toFixed(0) : (activeReq.estimated_price_shown ? toUSD(activeReq.estimated_price_shown).toFixed(0) : '250'))}
-                          className="w-full pl-6 pr-2 py-1.5 text-xs rounded-xl bg-white border border-[#E8D7B7] font-mono font-bold text-[#17243B] focus:outline-none focus:border-[#C9A227]"
+                          type="text"
+                          value={textMessageInput}
+                          onChange={(e) => setTextMessageInput(e.target.value)}
+                          placeholder="Add turnaround notes or terms..."
+                          className="w-full px-3 py-1.5 text-xs rounded-xl bg-white border border-[#E8D7B7] text-[#17243B] focus:outline-none focus:border-[#C9A227]"
                         />
+
+                        <button
+                          type="submit"
+                          disabled={isSending}
+                          className="btn-gold-luxury px-4 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer shrink-0 w-full sm:w-auto justify-center"
+                        >
+                          {isSending ? (
+                            <Loader2 className="w-3.5 h-3.5 text-[#09112B] animate-spin" />
+                          ) : (
+                            <>
+                              <Send className="w-3 h-3 text-[#09112B]" />
+                              <span>{isClientOffer ? 'Send Counter' : 'Send Quote'}</span>
+                            </>
+                          )}
+                        </button>
                       </div>
 
-                      <input
-                        type="text"
-                        value={textMessageInput}
-                        onChange={(e) => setTextMessageInput(e.target.value)}
-                        placeholder="Add turnaround notes or terms..."
-                        className="w-full px-3 py-1.5 text-xs rounded-xl bg-white border border-[#E8D7B7] text-[#17243B] focus:outline-none focus:border-[#C9A227]"
-                      />
-
-                      <button
-                        type="submit"
-                        disabled={isSending}
-                        className="btn-gold-luxury px-4 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer shrink-0 w-full sm:w-auto justify-center"
-                      >
-                        {isSending ? (
-                          <Loader2 className="w-3.5 h-3.5 text-[#09112B] animate-spin" />
-                        ) : (
-                          <>
-                            <Send className="w-3 h-3 text-[#09112B]" />
-                            <span>{isClientOffer ? 'Send Counter' : 'Send Quote'}</span>
-                          </>
-                        )}
-                      </button>
+                      {previewUsd > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#6B7280] font-mono">
+                          <span>
+                            Quote: <strong className="text-[#17243B]">${previewUsd.toFixed(2)}</strong> (≈ ₹{previewInr.toLocaleString('en-IN')})
+                          </span>
+                          <span>
+                            {activeAdvPct}% First Pay: <strong className="text-emerald-700">${previewAdvUsd.toFixed(2)} (≈ ₹{previewAdvInr.toLocaleString('en-IN')})</strong>
+                          </span>
+                        </div>
+                      )}
                     </form>
                   </div>
                 );

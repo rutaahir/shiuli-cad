@@ -4,6 +4,7 @@ import { PageId } from '../types';
 import { BrandLogo } from '../components/BrandLogo';
 import { api } from '../services/api';
 import { useCatalog } from '../hooks/useCatalog';
+import { getOptimizedImageUrl, handleImgError } from '../utils/imageHelper';
 import { 
   Sparkles, 
   ShieldCheck, 
@@ -246,6 +247,50 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
 
   const servicesToDisplay = servicesData.length > 0 ? servicesData : fallbackServices;
 
+  const resolveServiceImage = (service: any): string => {
+    if (service?.hero_image) {
+      return getOptimizedImageUrl(service.hero_image);
+    }
+    const titleLower = String(service?.title || '').toLowerCase();
+    const slugLower = String(service?.linked_category_slug || service?.slug || '').toLowerCase();
+    const keyword =
+      titleLower.includes('ring') || slugLower.includes('ring')
+        ? 'ring'
+        : titleLower.includes('earring') || slugLower.includes('earring')
+        ? 'earring'
+        : titleLower.includes('pendant') || slugLower.includes('pendant')
+        ? 'pendant'
+        : titleLower.includes('necklace') || slugLower.includes('necklace')
+        ? 'necklace'
+        : titleLower.includes('bangle') || slugLower.includes('bangle')
+        ? 'bangle'
+        : titleLower.includes('bracelet') || slugLower.includes('bracelet')
+        ? 'bracelet'
+        : '';
+
+    if (liveProducts && liveProducts.length > 0) {
+      const matched =
+        liveProducts.find((p: any) => {
+          const cat = String(p.category || p.category_name || '').toLowerCase();
+          const pTitle = String(p.title || '').toLowerCase();
+          return keyword ? (cat.includes(keyword) || pTitle.includes(keyword)) : Boolean(p.image);
+        }) || liveProducts.find((p: any) => Boolean(p.image));
+      if (matched?.image) {
+        return getOptimizedImageUrl(matched.image);
+      }
+    }
+
+    const fallbackMap: Record<string, string> = {
+      ring: 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&w=600&q=80',
+      earring: 'https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?auto=format&fit=crop&w=600&q=80',
+      pendant: 'https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?auto=format&fit=crop&w=600&q=80',
+      necklace: 'https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&w=600&q=80',
+      bracelet: 'https://images.unsplash.com/photo-1611591475140-be38b638ed3d?auto=format&fit=crop&w=600&q=80',
+      bangle: 'https://images.unsplash.com/photo-1603561591411-07134e71a2a9?auto=format&fit=crop&w=600&q=80',
+    };
+    return fallbackMap[keyword] || 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&w=600&q=80';
+  };
+
   const milestones = [
     {
       year: '2012',
@@ -466,8 +511,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
               <div className="space-y-3">
                 <div className="aspect-[16/9] relative rounded-2xl overflow-hidden border border-[#E8D7B7] bg-[#FFF9F0]">
                   <img
-                    src={service.hero_image || '/unsplash-img/photo-1605100804763-247f67b3557e?auto=format&fit=crop&w=400&q=80'}
+                    src={resolveServiceImage(service)}
                     alt={service.title}
+                    onError={handleImgError}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
                   <span className="absolute bottom-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/95 backdrop-blur-md border border-[#E8D7B7] text-[10px] font-mono text-[#17345C] font-semibold shadow-sm">

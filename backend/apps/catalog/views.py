@@ -103,7 +103,7 @@ class ProductViewSet(viewsets.ModelViewSet):
 
         if self.action in ['list', 'retrieve', 'storage_config']:
             return [permissions.AllowAny()]
-        elif self.action in ['create', 'upload_image', 'upload_file', 'gdrive_upload_session', 'gdrive_upload_complete', 'gdrive_status', 'toggle_active', 'toggle_featured', 'destroy']:
+        elif self.action in ['create', 'upload_image', 'upload_file', 'gdrive_upload_session', 'gdrive_upload_complete', 'gdrive_status', 'toggle_active', 'toggle_featured', 'push_to_portfolio', 'destroy']:
             return [IsStaffOrAdmin()]
         elif self.action in ['pending', 'approve', 'reject']:
             return [IsAdmin()]
@@ -294,6 +294,62 @@ class ProductViewSet(viewsets.ModelViewSet):
             "is_featured": product.is_featured,
             "message": f"Product is now {'selected for Home Marquee' if product.is_featured else 'removed from Home Marquee'}."
         })
+
+    @action(detail=True, methods=['post'], permission_classes=[IsStaffOrAdmin], url_path='push-to-portfolio')
+    def push_to_portfolio(self, request, slug=None):
+        """
+        Pushes a catalog product's primary photo, title, category, and description
+        directly into PortfolioItem (or removes it if already pushed).
+        """
+        from apps.portfolio.models import PortfolioItem
+        from django.db.models import Q
+
+        product = self.get_object()
+        existing = PortfolioItem.objects.filter(
+            Q(specs__source_product_id=product.id) | Q(title__iexact=product.title)
+        ).first()
+
+        if existing:
+            existing.delete()
+            return Response({
+                "id": product.id,
+                "slug": product.slug,
+                "in_portfolio": False,
+                "message": f'"{product.title}" removed from Portfolio Showcase.',
+            })
+
+        primary_img = product.images.filter(is_primary=True).first() or product.images.first()
+        img_file = primary_img.image if (primary_img and primary_img.image) else None
+        img_url = primary_img.image_url if (primary_img and primary_img.image_url) else ''
+        if img_file and not img_url:
+            try:
+                img_url = request.build_absolute_uri(img_file.url)
+            except Exception:
+                img_url = img_file.url
+
+        p_item = PortfolioItem.objects.create(
+            title=product.title,
+            category=product.category,
+            category_slug=product.category.slug if product.category else '',
+            primary_image=img_file,
+            primary_image_url=img_url or '',
+            description=product.description or product.title,
+            specs={
+                'source_product_id': product.id,
+                'source_product_slug': product.slug,
+                'metal_weight_grams': str(product.metal_weight_grams) if product.metal_weight_grams else '',
+                'stone_count': product.stone_count or 0,
+            },
+            tags=[product.category.name] if product.category else [],
+            is_featured=True,
+        )
+        return Response({
+            "id": product.id,
+            "slug": product.slug,
+            "portfolio_item_id": p_item.id,
+            "in_portfolio": True,
+            "message": f'"{product.title}" pushed to Portfolio Showcase!',
+        }, status=status.HTTP_201_CREATED)
 
     def get_serializer_class(self):
         if self.action == 'list':

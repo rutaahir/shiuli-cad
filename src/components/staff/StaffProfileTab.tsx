@@ -19,7 +19,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { appStore } from '../../services/store';
-import { getOptimizedImageUrl } from '../../utils/imageHelper';
+import { StaffAvatar } from '../common/StaffAvatar';
 
 interface StaffProfileTabProps {
   staff: StaffMember;
@@ -33,14 +33,25 @@ export const StaffProfileTab: React.FC<StaffProfileTabProps> = ({ staff, onUpdat
   const [saving, setSaving] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Profile Form Fields
+  // Profile Form Fields (kept synchronized with live staff state)
   const [firstName, setFirstName] = useState(staff.name.split(' ')[0] || '');
   const [lastName, setLastName] = useState(staff.name.split(' ').slice(1).join(' ') || '');
   const [email, setEmail] = useState(staff.email || '');
   const [phone, setPhone] = useState(staff.phone || '');
   const [role, setRole] = useState(staff.role || '');
-  const [bio, setBio] = useState('');
+  const [bio, setBio] = useState(staff.bio || '');
   const [avatar, setAvatar] = useState(staff.avatar || '');
+
+  useEffect(() => {
+    const parts = (staff.name || '').trim().split(/\s+/);
+    setFirstName(parts[0] || '');
+    setLastName(parts.slice(1).join(' ') || '');
+    setEmail(staff.email || '');
+    setPhone(staff.phone || '');
+    setRole(staff.role || '');
+    setBio(staff.bio || '');
+    setAvatar(staff.avatar || '');
+  }, [staff]);
 
   // Password Reset / Change State
   const [sendingResetEmail, setSendingResetEmail] = useState(false);
@@ -208,33 +219,13 @@ export const StaffProfileTab: React.FC<StaffProfileTabProps> = ({ staff, onUpdat
         name: fullName,
         email: updatedUser.email || email,
         phone: updatedUser.phone_number || phone,
-        avatar: updatedUser.profile_photo || avatar,
+        avatar: updatedUser.profile_photo || (avatar ? avatar : ''),
         role: updatedUser.staff_profile?.specialty_tags || role,
+        bio: updatedUser.staff_profile?.bio ?? bio,
       };
 
-      // 1. Update centralized store & trigger admin sync
+      // 1. Update centralized store & trigger admin avatar sync (no admin notification spam)
       appStore.updateStaff(updatedStaff);
-
-      // 2. Post real-time Admin Notification & Activity Log so Admin immediately sees the new photo
-      if (updatedStaff.avatar !== staff.avatar) {
-        appStore.addNotification({
-          id: `photo-update-${Date.now()}`,
-          title: 'Staff Profile Photo Updated',
-          message: `${updatedStaff.name} updated their craftsman profile picture.`,
-          timestamp: 'Just now',
-          read: false,
-          type: 'system',
-        });
-        appStore.addActivityLog({
-          id: `log-${Date.now()}`,
-          action: 'Staff Profile Photo Updated',
-          target: 'Craftsman Avatar',
-          user: updatedStaff.name,
-          timestamp: 'Just now',
-          type: 'system',
-          userAvatar: updatedStaff.avatar,
-        });
-      }
 
       if (onUpdateProfile) {
         onUpdateProfile(updatedStaff);
@@ -287,12 +278,9 @@ export const StaffProfileTab: React.FC<StaffProfileTabProps> = ({ staff, onUpdat
       <div className="bg-white border-l-4 border-l-[#B88732] border border-[#E8D7B7] p-8 rounded-2xl shadow-sm space-y-6">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 border-b border-[#E8D7B7] pb-6">
           <div className="relative group">
-            <img
-              src={getOptimizedImageUrl(staff.avatar)}
+            <StaffAvatar
+              src={staff.avatar}
               alt={staff.name}
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80';
-              }}
               className="w-24 h-24 rounded-2xl object-cover border-2 border-[#D9B66F] shadow-md"
             />
             <button
@@ -308,15 +296,19 @@ export const StaffProfileTab: React.FC<StaffProfileTabProps> = ({ staff, onUpdat
               <ShieldCheck className="w-5 h-5 text-[#B88732]" />
             </div>
             <p className="text-xs font-mono text-[#17345C] font-bold uppercase tracking-wider">
-              {staff.role} • Staff ID: {staff.id}
+              {staff.role || 'CAD Craftsman'} • Staff ID: {staff.id}
             </p>
-            <div className="flex items-center justify-center sm:justify-start gap-4 text-xs text-[#687386] pt-1">
-              <span className="flex items-center gap-1">
-                <Mail className="w-3.5 h-3.5 text-[#B88732]" /> {staff.email}
-              </span>
-              <span className="flex items-center gap-1">
-                <Phone className="w-3.5 h-3.5 text-[#B88732]" /> {staff.phone}
-              </span>
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs text-[#687386] pt-1">
+              {staff.email && (
+                <span className="flex items-center gap-1">
+                  <Mail className="w-3.5 h-3.5 text-[#B88732]" /> {staff.email}
+                </span>
+              )}
+              {staff.phone && (
+                <span className="flex items-center gap-1">
+                  <Phone className="w-3.5 h-3.5 text-[#B88732]" /> {staff.phone}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -330,33 +322,47 @@ export const StaffProfileTab: React.FC<StaffProfileTabProps> = ({ staff, onUpdat
 
           <div className="p-4 rounded-xl bg-[#FFF9F0] border border-[#E8D7B7] space-y-1 shadow-2xs">
             <div className="text-[10px] font-mono text-[#687386] uppercase font-semibold">Lifetime Rating</div>
-            <div className="font-serif text-xl font-bold text-amber-700">★ {staff.rating} / 5.0</div>
+            <div className="font-serif text-xl font-bold text-amber-700">★ {Number(staff.rating || 0).toFixed(staff.rating ? 1 : 0)} / 5.0</div>
             <p className="text-[10px] text-slate-400">SOW tolerance compliance score</p>
           </div>
 
           <div className="p-4 rounded-xl bg-[#FFF9F0] border border-[#E8D7B7] space-y-1 shadow-2xs">
             <div className="text-[10px] font-mono text-[#687386] uppercase font-semibold">Commissions Delivered</div>
             <div className="font-serif text-xl font-bold text-emerald-700">{staff.jobsCompleted} Pieces</div>
-            <p className="text-[10px] text-slate-400">Zero return rate</p>
+            <p className="text-[10px] text-slate-400">Verified completed deliveries</p>
           </div>
         </div>
 
         <div className="space-y-3">
           <h4 className="font-serif font-bold text-[#17243B] text-sm">Primary CAD Mastery</h4>
           <div className="flex flex-wrap gap-2 text-xs font-mono">
-            <span className="px-3 py-1.5 rounded-xl bg-[#FFF9F0] text-[#17345C] border border-[#E8D7B7] font-semibold shadow-2xs">
-              Rhino 7 3D Architecture
-            </span>
-            <span className="px-3 py-1.5 rounded-xl bg-[#FFF9F0] text-[#17345C] border border-[#E8D7B7] font-semibold shadow-2xs">
-              Kundan &amp; Polki Foil Tolerances
-            </span>
-            <span className="px-3 py-1.5 rounded-xl bg-[#FFF9F0] text-[#17345C] border border-[#E8D7B7] font-semibold shadow-2xs">
-              Magics STL Mesh Repair
-            </span>
-            <span className="px-3 py-1.5 rounded-xl bg-[#FFF9F0] text-[#17345C] border border-[#E8D7B7] font-semibold shadow-2xs">
-              KeyShot 11 4K Photorealistic Rendering
-            </span>
+            {(staff.role || '')
+              .split(',')
+              .map((tag) => tag.trim())
+              .filter(Boolean).length > 0 ? (
+              (staff.role || '')
+                .split(',')
+                .map((tag) => tag.trim())
+                .filter(Boolean)
+                .map((tag, idx) => (
+                  <span
+                    key={idx}
+                    className="px-3 py-1.5 rounded-xl bg-[#FFF9F0] text-[#17345C] border border-[#E8D7B7] font-semibold shadow-2xs"
+                  >
+                    {tag}
+                  </span>
+                ))
+            ) : (
+              <span className="text-xs text-[#687386] italic font-sans">
+                No specialties listed yet. Click Edit Preferences to update your skills.
+              </span>
+            )}
           </div>
+          {staff.bio && (
+            <div className="p-3.5 rounded-xl bg-[#FFF9F0]/60 border border-[#E8D7B7]/80 text-xs text-[#4B5563] whitespace-pre-line leading-relaxed">
+              {staff.bio}
+            </div>
+          )}
         </div>
       </div>
 
@@ -376,30 +382,38 @@ export const StaffProfileTab: React.FC<StaffProfileTabProps> = ({ staff, onUpdat
               <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E8D7B7] space-y-3">
                 <label className="font-semibold text-[#17243B] block">Artisan Profile Photo</label>
                 <div className="flex items-center gap-4">
-                  <img
-                    src={getOptimizedImageUrl(avatar || staff.avatar)}
+                  <StaffAvatar
+                    src={avatar}
                     alt="Preview"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80';
-                    }}
                     className="w-16 h-16 rounded-xl object-cover border border-[#C9A227] shadow-sm shrink-0"
                   />
                   <div className="space-y-2 flex-1">
-                    <label className="cursor-pointer inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#09112B] text-[#F5E7A3] font-bold text-[11px] hover:bg-[#15234d] transition-colors shadow-sm">
-                      <Upload className="w-3.5 h-3.5 text-[#C9A227]" />
-                      <span>Upload New Image</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePhotoFileChange}
-                        className="hidden"
-                      />
-                    </label>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <label className="cursor-pointer inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#09112B] text-[#F5E7A3] font-bold text-[11px] hover:bg-[#15234d] transition-colors shadow-sm">
+                        <Upload className="w-3.5 h-3.5 text-[#C9A227]" />
+                        <span>Upload New Image</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handlePhotoFileChange}
+                          className="hidden"
+                        />
+                      </label>
+                      {avatar && (
+                        <button
+                          type="button"
+                          onClick={() => setAvatar('')}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] cursor-pointer"
+                        >
+                          Remove Photo
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={avatar}
                       onChange={(e) => setAvatar(e.target.value)}
-                      placeholder="Or enter Image URL..."
+                      placeholder="Leave blank or enter Image URL..."
                       className="w-full px-3 py-1.5 rounded-lg bg-white border border-[#E8D7B7] text-[11px]"
                     />
                   </div>

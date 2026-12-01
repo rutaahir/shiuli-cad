@@ -1,7 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AdminModuleId, AdminNotification } from '../../types';
 import { BrandLogo } from '../BrandLogo';
 import { api } from '../../services/api';
+import {
+  playNegotiationRing,
+  sendDesktopNotification,
+  requestDesktopNotificationPermission,
+} from '../../utils/negotiationNotificationHelper';
 import {
   LayoutDashboard,
   FolderKanban,
@@ -13,6 +18,9 @@ import {
   Wallet,
   UserCheck,
   Bell,
+  BellRing,
+  Volume2,
+  VolumeX,
   Settings,
   Search,
   Plus,
@@ -40,6 +48,7 @@ interface AdminLayoutProps {
   notifications: AdminNotification[];
   onMarkNotificationRead: (id: string) => void;
   onMarkAllNotificationsRead: () => void;
+  onAddNotification?: (notif: Omit<AdminNotification, 'id' | 'timestamp' | 'read'>) => void;
   onExitAdmin: () => void;
   children: React.ReactNode;
 }
@@ -50,12 +59,27 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   notifications,
   onMarkNotificationRead,
   onMarkAllNotificationsRead,
+  onAddNotification,
   onExitAdmin,
   children,
 }) => {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return localStorage.getItem('shiuli_admin_sound_enabled') !== 'false';
+  });
+  const [bellRinging, setBellRinging] = useState(false);
+  const [livePushToast, setLivePushToast] = useState<{
+    title: string;
+    message: string;
+    actionUrl?: AdminModuleId;
+  } | null>(null);
+  const [pushPermission, setPushPermission] = useState<string>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
   const [showQuickNew, setShowQuickNew] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -223,8 +247,86 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     });
   };
 
+  const soundEnabledRef = useRef(soundEnabled);
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+    try {
+      localStorage.setItem('shiuli_admin_sound_enabled', soundEnabled ? 'true' : 'false');
+    } catch {}
+  }, [soundEnabled]);
+
+  const onAddNotificationRef = useRef(onAddNotification);
+  useEffect(() => {
+    onAddNotificationRef.current = onAddNotification;
+  }, [onAddNotification]);
+
+  const prevSnapshotRef = useRef<{
+    initialized: boolean;
+    payments: number;
+    customRequests: number;
+    fileEdits: number;
+    approvals: number;
+    reviews: number;
+    contactInquiries: number;
+    orders: number;
+  }>({
+    initialized: false,
+    payments: 0,
+    customRequests: 0,
+    fileEdits: 0,
+    approvals: 0,
+    reviews: 0,
+    contactInquiries: 0,
+    orders: 0,
+  });
+
+  const triggerAdminBellAlert = (
+    title: string,
+    message: string,
+    type: AdminNotification['type'],
+    actionUrl: AdminModuleId
+  ) => {
+    if (soundEnabledRef.current) {
+      playNegotiationRing();
+    }
+    setBellRinging(true);
+    setTimeout(() => setBellRinging(false), 4000);
+
+    setLivePushToast({ title, message, actionUrl });
+    setTimeout(() => {
+      setLivePushToast((prev) => (prev?.title === title && prev?.message === message ? null : prev));
+    }, 7000);
+
+    sendDesktopNotification(
+      `Shiuli Admin: ${title}`,
+      { body: message, tag: `shiuli-admin-${actionUrl}-${Date.now()}` },
+      () => onSelectModule(actionUrl)
+    );
+
+    onAddNotificationRef.current?.({
+      type,
+      title,
+      message,
+      actionUrl,
+    });
+  };
+
+  // Request desktop notification permission on first admin interaction
+  useEffect(() => {
+    const unlockOnInteraction = async () => {
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+        const granted = await requestDesktopNotificationPermission();
+        setPushPermission(granted ? 'granted' : Notification.permission);
+      }
+    };
+    window.addEventListener('click', unlockOnInteraction, { once: true });
+    return () => window.removeEventListener('click', unlockOnInteraction);
+  }, []);
+
   const fetchAllCounts = async () => {
     try {
+      try { await api.ensureAdminToken(); } catch {}
+
       // 1. Payments pending verification
       let paymentsCount = 0;
       try {
@@ -240,13 +342,15 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         customRequestsCount = list.filter((r: any) => r.status === 'new' || r.status === 'negotiating').length;
       } catch {}
 
-      // 3. Design Approvals queue (pending custom order review + pending staff catalog uploads + pending designer applications)
+      // 3. Design Approvals queue (pending custom order review + pending staff catalog uploads + pending designer applications + pending client reviews)
       let approvalsCount = 0;
+      let pendingReviewsCount = 0;
       try {
-        const [ordersRes, appsRes, prodsRes] = await Promise.allSettled([
+        const [ordersRes, appsRes, prodsRes, reviewsRes] = await Promise.allSettled([
           api.request<any>('/orders/'),
           api.getDesignerApplications('pending'),
           api.request<any>('/catalog/products/pending/?page_size=500'),
+          api.getTestimonials(),
         ]);
         if (ordersRes.status === 'fulfilled') {
           const ordVal: any = ordersRes.value;
@@ -262,6 +366,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           const prodVal: any = prodsRes.value;
           const prodList = Array.isArray(prodVal) ? prodVal : prodVal?.results || [];
           approvalsCount += prodList.length;
+        }
+        if (reviewsRes.status === 'fulfilled') {
+          const revList = Array.isArray(reviewsRes.value) ? reviewsRes.value : [];
+          pendingReviewsCount = revList.filter((r: any) => !r.is_approved).length;
+          approvalsCount += pendingReviewsCount;
         }
       } catch {}
 
@@ -287,6 +396,78 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         ordersCount = oList.filter((o: any) => o.status === 'new' || !o.assigned_staff).length;
       } catch {}
 
+      const prev = prevSnapshotRef.current;
+      if (prev.initialized) {
+        if (paymentsCount > prev.payments) {
+          const diff = paymentsCount - prev.payments;
+          triggerAdminBellAlert(
+            'New Payment Received',
+            `${diff} new client payment${diff > 1 ? 's' : ''} / verification proof awaiting review.`,
+            'payment',
+            'payments'
+          );
+        } else if (ordersCount > prev.orders) {
+          const diff = ordersCount - prev.orders;
+          triggerAdminBellAlert(
+            'New Active Order',
+            `${diff} new confirmed order${diff > 1 ? 's' : ''} entered Master Orders.`,
+            'order',
+            'orders'
+          );
+        } else if (customRequestsCount > prev.customRequests) {
+          const diff = customRequestsCount - prev.customRequests;
+          triggerAdminBellAlert(
+            'New Custom Request / Offer',
+            `${diff} new bespoke request or client counter-offer received.`,
+            'order',
+            'custom-requests'
+          );
+        } else if (fileEditsCount > prev.fileEdits) {
+          const diff = fileEditsCount - prev.fileEdits;
+          triggerAdminBellAlert(
+            'New File Edit Request',
+            `${diff} new CAD file modification request received.`,
+            'order',
+            'file-edits'
+          );
+        } else if (pendingReviewsCount > prev.reviews) {
+          const diff = pendingReviewsCount - prev.reviews;
+          triggerAdminBellAlert(
+            'New Client Review Submitted',
+            `${diff} new customer review${diff > 1 ? 's' : ''} awaiting your approval in Design Approvals → Client Reviews.`,
+            'system',
+            'approvals'
+          );
+        } else if (approvalsCount > prev.approvals) {
+          const diff = approvalsCount - prev.approvals;
+          triggerAdminBellAlert(
+            'New Design Approval / Application',
+            `${diff} new item awaiting your quality or onboarding approval.`,
+            'escalation',
+            'approvals'
+          );
+        } else if (contactCount > prev.contactInquiries) {
+          const diff = contactCount - prev.contactInquiries;
+          triggerAdminBellAlert(
+            'New Contact Inquiry',
+            `${diff} new customer inquiry message received.`,
+            'system',
+            'contact-inquiries'
+          );
+        }
+      }
+
+      prevSnapshotRef.current = {
+        initialized: true,
+        payments: paymentsCount,
+        customRequests: customRequestsCount,
+        fileEdits: fileEditsCount,
+        approvals: approvalsCount,
+        reviews: pendingReviewsCount,
+        contactInquiries: contactCount,
+        orders: ordersCount,
+      };
+
       setCounts({
         approvals: approvalsCount,
         'custom-requests': customRequestsCount,
@@ -302,7 +483,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
   useEffect(() => {
     fetchAllCounts();
-    const interval = setInterval(fetchAllCounts, 30000);
+    const interval = setInterval(fetchAllCounts, 10000);
     return () => clearInterval(interval);
   }, []);
 
@@ -686,29 +867,71 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               <div className="relative">
                 <button
                   onClick={() => setShowNotifications(!showNotifications)}
-                  className="p-2.5 rounded-xl bg-[#FFF9F0] border border-[#E8D7B7] text-[#17345C] hover:border-[#D9B66F] hover:bg-white transition-colors relative cursor-pointer shadow-2xs"
+                  className={`p-2.5 rounded-xl border transition-colors relative cursor-pointer shadow-2xs ${
+                    bellRinging
+                      ? 'bg-amber-50 border-[#B88732] text-[#B88732] animate-bounce'
+                      : 'bg-[#FFF9F0] border-[#E8D7B7] text-[#17345C] hover:border-[#D9B66F] hover:bg-white'
+                  }`}
+                  title="Live Admin Notifications & Push Alerts"
                 >
-                  <Bell className="w-4 h-4 text-[#17345C]" />
+                  {bellRinging ? (
+                    <BellRing className="w-4 h-4 text-[#B88732]" />
+                  ) : (
+                    <Bell className="w-4 h-4 text-[#17345C]" />
+                  )}
                   {unreadCount > 0 && (
-                    <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-[#B88732] rounded-full border-2 border-white animate-pulse" />
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-[#B88732] text-white text-[10px] font-mono font-bold rounded-full border-2 border-white flex items-center justify-center animate-pulse">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
                   )}
                 </button>
 
                 {/* Notifications Dropdown */}
                 {showNotifications && (
                   <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-[#E8D7B7] rounded-2xl shadow-2xl p-4 z-50 text-xs space-y-3">
-                    <div className="flex items-center justify-between border-b border-[#E8D7B7]/50 pb-2.5">
+                    <div className="flex items-center justify-between border-b border-[#E8D7B7]/50 pb-2.5 gap-2">
                       <div className="font-serif font-bold text-[#17345C] flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-[#B88732]" />
                         <span>Live Admin Notifications</span>
                       </div>
-                      <button
-                        onClick={onMarkAllNotificationsRead}
-                        className="text-[11px] text-[#B88732] hover:underline font-semibold"
-                      >
-                        Mark all read
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSoundEnabled((prev) => !prev)}
+                          title={soundEnabled ? 'Mute Bell Ring' : 'Enable Bell Ring'}
+                          className={`p-1 rounded-lg border text-[10px] flex items-center gap-1 cursor-pointer ${
+                            soundEnabled
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              : 'bg-slate-100 border-slate-200 text-slate-500'
+                          }`}
+                        >
+                          {soundEnabled ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+                          <span>{soundEnabled ? 'Bell On' : 'Muted'}</span>
+                        </button>
+                        <button
+                          onClick={onMarkAllNotificationsRead}
+                          className="text-[11px] text-[#B88732] hover:underline font-semibold cursor-pointer"
+                        >
+                          Mark all read
+                        </button>
+                      </div>
                     </div>
+
+                    {pushPermission !== 'granted' && pushPermission !== 'unsupported' && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-amber-900">Enable browser push alerts for background tabs</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await requestDesktopNotificationPermission();
+                            setPushPermission(ok ? 'granted' : (typeof Notification !== 'undefined' ? Notification.permission : 'denied'));
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[#17345C] text-white font-semibold shrink-0 cursor-pointer"
+                        >
+                          Enable Push
+                        </button>
+                      </div>
+                    )}
 
                     <div className="max-h-80 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
                       {notifications.map((n) => (
@@ -749,6 +972,36 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
           {/* Module Content Canvas */}
           <main className="p-6 w-full space-y-6 flex-1 bg-[#FFFDF9]">
+            {livePushToast && (
+              <div className="fixed bottom-5 right-5 z-50 max-w-sm bg-[#0B1330] text-white border-2 border-[#D4AF37] rounded-2xl shadow-2xl p-4 flex items-start gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200">
+                <div className="w-9 h-9 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37] flex items-center justify-center shrink-0">
+                  <BellRing className="w-4 h-4 text-[#F5E7A3] animate-bounce" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="font-serif font-bold text-xs text-[#F5E7A3]">{livePushToast.title}</div>
+                  <p className="text-[11px] text-slate-200 mt-0.5 leading-relaxed">{livePushToast.message}</p>
+                  {livePushToast.actionUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectModule(livePushToast.actionUrl!);
+                        setLivePushToast(null);
+                      }}
+                      className="mt-2 text-[11px] font-bold text-[#F5E7A3] hover:underline cursor-pointer"
+                    >
+                      View Now →
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLivePushToast(null)}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
             {children}
           </main>
         </div>

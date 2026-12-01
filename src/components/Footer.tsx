@@ -10,6 +10,7 @@ import {
   Instagram, 
   Linkedin, 
   Facebook, 
+  Youtube,
   ShieldCheck, 
   FileCode2, 
   Sparkles,
@@ -84,31 +85,40 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             {/* Social Icons */}
             <div className="flex items-center gap-3 pt-2">
               <a
-                href="https://instagram.com"
+                href="https://www.facebook.com/share/1Dy4CedJKo/"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
+                className="w-9 h-9 rounded-full border border-[#D6AD62]/30 flex items-center justify-center text-slate-300 hover:text-[#D6AD62] hover:border-[#D6AD62] hover:bg-[#D6AD62]/10 transition-all shadow-sm"
+                title="Follow us on Facebook"
+              >
+                <Facebook className="w-4 h-4" />
+              </a>
+              <a
+                href="https://www.instagram.com/shiulicad?fqnt=NHJ3Yzc1dHVldGpx"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-9 h-9 rounded-full border border-[#D6AD62]/30 flex items-center justify-center text-slate-300 hover:text-[#D6AD62] hover:border-[#D6AD62] hover:bg-[#D6AD62]/10 transition-all shadow-sm"
                 title="Follow us on Instagram"
               >
                 <Instagram className="w-4 h-4" />
               </a>
               <a
-                href="https://linkedin.com"
+                href="https://youtube.com/@shiulicadstudio?si=m1UUQaWNZ8WqZQJM"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
+                className="w-9 h-9 rounded-full border border-[#D6AD62]/30 flex items-center justify-center text-slate-300 hover:text-[#D6AD62] hover:border-[#D6AD62] hover:bg-[#D6AD62]/10 transition-all shadow-sm"
+                title="Subscribe on YouTube"
+              >
+                <Youtube className="w-4 h-4" />
+              </a>
+              <a
+                href="https://www.linkedin.com/company/shiuli-cad-studio/"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-9 h-9 rounded-full border border-[#D6AD62]/30 flex items-center justify-center text-slate-300 hover:text-[#D6AD62] hover:border-[#D6AD62] hover:bg-[#D6AD62]/10 transition-all shadow-sm"
                 title="Connect on LinkedIn"
               >
                 <Linkedin className="w-4 h-4" />
-              </a>
-              <a
-                href="https://facebook.com"
-                target="_blank"
-                rel="noreferrer"
-                className="w-9 h-9 rounded-full border border-[#D6AD62]/30 flex items-center justify-center text-slate-300 hover:text-[#D6AD62] hover:border-[#D6AD62] hover:bg-[#D6AD62]/10 transition-all shadow-sm"
-                title="Shiuli CAD on Facebook"
-              >
-                <Facebook className="w-4 h-4" />
               </a>
             </div>
           </div>
@@ -290,31 +300,40 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             {/* Social Icons row on mobile */}
             <div className="flex items-center justify-center gap-3 pt-2">
               <a
-                href="https://instagram.com"
+                href="https://www.facebook.com/share/1Dy4CedJKo/"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
+                className="w-8 h-8 rounded-full border border-[#D6AD62]/30 flex items-center justify-center text-slate-300 hover:text-[#D6AD62] hover:border-[#D6AD62] hover:bg-[#D6AD62]/10 transition-all shadow-sm"
+                title="Shiuli CAD on Facebook"
+              >
+                <Facebook className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="https://www.instagram.com/shiulicad?fqnt=NHJ3Yzc1dHVldGpx"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-8 h-8 rounded-full border border-[#D6AD62]/30 flex items-center justify-center text-slate-300 hover:text-[#D6AD62] hover:border-[#D6AD62] hover:bg-[#D6AD62]/10 transition-all shadow-sm"
                 title="Follow us on Instagram"
               >
                 <Instagram className="w-3.5 h-3.5" />
               </a>
               <a
-                href="https://linkedin.com"
+                href="https://youtube.com/@shiulicadstudio?si=m1UUQaWNZ8WqZQJM"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
+                className="w-8 h-8 rounded-full border border-[#D6AD62]/30 flex items-center justify-center text-slate-300 hover:text-[#D6AD62] hover:border-[#D6AD62] hover:bg-[#D6AD62]/10 transition-all shadow-sm"
+                title="Subscribe on YouTube"
+              >
+                <Youtube className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="https://www.linkedin.com/company/shiuli-cad-studio/"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-8 h-8 rounded-full border border-[#D6AD62]/30 flex items-center justify-center text-slate-300 hover:text-[#D6AD62] hover:border-[#D6AD62] hover:bg-[#D6AD62]/10 transition-all shadow-sm"
                 title="Connect on LinkedIn"
               >
                 <Linkedin className="w-3.5 h-3.5" />
-              </a>
-              <a
-                href="https://facebook.com"
-                target="_blank"
-                rel="noreferrer"
-                className="w-8 h-8 rounded-full border border-[#D6AD62]/30 flex items-center justify-center text-slate-300 hover:text-[#D6AD62] hover:border-[#D6AD62] hover:bg-[#D6AD62]/10 transition-all shadow-sm"
-                title="Shiuli CAD on Facebook"
-              >
-                <Facebook className="w-3.5 h-3.5" />
               </a>
             </div>
           </div>

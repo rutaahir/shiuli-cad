@@ -92,6 +92,41 @@ class ProductFileSerializer(serializers.ModelSerializer):
             pass
         return None
 
+def _compute_product_sales_earned_usd(obj):
+    try:
+        paid_purchases = obj.purchases.filter(status='paid')
+        total_usd = 0.0
+        comm = float(obj.commission_rate if obj.commission_rate is not None else 20.0)
+        staff_share_pct = max(0.0, (100.0 - comm) / 100.0)
+        for p in paid_purchases:
+            if p.original_price_usd and float(p.original_price_usd) > 0:
+                val = float(p.original_price_usd)
+            else:
+                price_paid = float(p.price_paid or 0.0)
+                curr = (getattr(p, 'currency', 'USD') or 'USD').upper()
+                rate = float(getattr(p, 'exchange_rate', None) or 86.85)
+                if price_paid > 0:
+                    val = round(price_paid / rate, 2) if (curr == 'INR' or price_paid > 500) else price_paid
+                else:
+                    val = float(obj.price or 0.0)
+            total_usd += val * staff_share_pct
+        return round(total_usd, 2)
+    except Exception:
+        return 0.0
+
+
+def _populate_product_commission_fields(instance, data):
+    comm = float(instance.commission_rate if instance.commission_rate is not None else 20.0)
+    if data.get('price') is not None:
+        price_val = float(data['price'])
+        if data.get('staff_price') is None:
+            data['staff_price'] = round(price_val * max(0.0, (100.0 - comm) / 100.0), 2)
+        if not data.get('commission_amount') or float(data.get('commission_amount') or 0) == 0:
+            if comm > 0:
+                data['commission_amount'] = round(price_val * (comm / 100.0), 2)
+    return data
+
+
 class ProductListSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source='category.name', read_only=True)
     category_slug = serializers.CharField(source='category.slug', read_only=True)
@@ -105,6 +140,7 @@ class ProductListSerializer(serializers.ModelSerializer):
     resolved_pricing = serializers.SerializerMethodField()
     sales_count = serializers.SerializerMethodField()
     sales_earned_usd = serializers.SerializerMethodField()
+    in_portfolio = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -117,8 +153,18 @@ class ProductListSerializer(serializers.ModelSerializer):
             'is_active', 'agreed_terms', 'uploaded_by', 'uploaded_by_name', 'uploaded_by_avatar',
             'metal_weight_grams', 'stone_count',
             'status', 'is_bestseller', 'is_new', 'is_featured', 'primary_image', 'created_at',
-            'sales_count', 'sales_earned_usd'
+            'sales_count', 'sales_earned_usd', 'in_portfolio'
         ]
+
+    def get_in_portfolio(self, obj):
+        try:
+            from apps.portfolio.models import PortfolioItem
+            from django.db.models import Q
+            return PortfolioItem.objects.filter(
+                Q(specs__source_product_id=obj.id) | Q(title__iexact=obj.title)
+            ).exists()
+        except Exception:
+            return False
 
     def get_sales_count(self, obj):
         try:
@@ -127,17 +173,10 @@ class ProductListSerializer(serializers.ModelSerializer):
             return 0
 
     def get_sales_earned_usd(self, obj):
-        try:
-            paid_purchases = obj.purchases.filter(status='paid')
-            total_usd = 0.0
-            comm = float(obj.commission_rate if obj.commission_rate is not None else 20.0)
-            staff_share_pct = max(0.0, (100.0 - comm) / 100.0)
-            for p in paid_purchases:
-                val = float(p.original_price_usd or obj.price or 0.0)
-                total_usd += val * staff_share_pct
-            return round(total_usd, 2)
-        except Exception:
-            return 0.0
+        return _compute_product_sales_earned_usd(obj)
+
+    def to_representation(self, instance):
+        return _populate_product_commission_fields(instance, super().to_representation(instance))
 
     def get_resolved_pricing(self, obj):
         request = self.context.get('request')
@@ -185,6 +224,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     resolved_pricing = serializers.SerializerMethodField()
     sales_count = serializers.SerializerMethodField()
     sales_earned_usd = serializers.SerializerMethodField()
+    in_portfolio = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -210,17 +250,10 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             return 0
 
     def get_sales_earned_usd(self, obj):
-        try:
-            paid_purchases = obj.purchases.filter(status='paid')
-            total_usd = 0.0
-            comm = float(obj.commission_rate if obj.commission_rate is not None else 20.0)
-            staff_share_pct = max(0.0, (100.0 - comm) / 100.0)
-            for p in paid_purchases:
-                val = float(p.original_price_usd or obj.price or 0.0)
-                total_usd += val * staff_share_pct
-            return round(total_usd, 2)
-        except Exception:
-            return 0.0
+        return _compute_product_sales_earned_usd(obj)
+
+    def to_representation(self, instance):
+        return _populate_product_commission_fields(instance, super().to_representation(instance))
 
     def get_resolved_pricing(self, obj):
         request = self.context.get('request')

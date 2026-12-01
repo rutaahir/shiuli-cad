@@ -500,8 +500,8 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   useEffect(() => {
     api.getTestimonials().then((res) => {
-      if (Array.isArray(res) && res.length > 0) {
-        setTestimonials(res);
+      if (Array.isArray(res)) {
+        setTestimonials(res.filter((t: any) => t.is_approved !== false));
       }
     }).catch(() => {});
 
@@ -1654,7 +1654,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      {/* SECTION 8: TESTIMONIALS WITH SMOOTH TRANSITION */}
+      {/* SECTION 8: DYNAMIC CLIENT TESTIMONIALS (ADMIN-APPROVED) */}
       {testimonials.length > 0 && (
         <section className="py-24 bg-[#FFF9F0] border-y border-[#E8D7B7] relative">
           <div className="max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 space-y-12">
@@ -1667,10 +1667,9 @@ export const HomePage: React.FC<HomePageProps> = ({
               </h2>
             </RevealOnScroll>
 
-            {/* Carousel Card */}
             <RevealOnScroll className="max-w-4xl mx-auto relative rounded-3xl bg-white border border-[#E8D7B7] p-8 sm:p-12 shadow-lg">
               <div className="text-4xl font-serif text-[#D9B66F] mb-4">“</div>
-              
+
               <AnimatePresence mode="wait">
                 <motion.p
                   key={activeTestimonialIdx}
@@ -1717,32 +1716,34 @@ export const HomePage: React.FC<HomePageProps> = ({
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <motion.button
-                      whileTap={{ scale: 0.9 }}
-                      onClick={() =>
-                        setActiveTestimonialIdx((prev) =>
-                          prev === 0 ? testimonials.length - 1 : prev - 1
-                        )
-                      }
-                      className="p-2.5 rounded-full border border-[#E8D7B7] text-[#17345C] hover:bg-[#FFF9F0] transition-colors cursor-pointer"
-                      title="Previous"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </motion.button>
-                    <motion.button
-                      whileTap={{ scale: 0.9 }}
-                      onClick={() =>
-                        setActiveTestimonialIdx((prev) =>
-                          (prev + 1) % testimonials.length
-                        )
-                      }
-                      className="p-2.5 rounded-full border border-[#E8D7B7] text-[#17345C] hover:bg-[#FFF9F0] transition-colors cursor-pointer"
-                      title="Next"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </motion.button>
-                  </div>
+                  {testimonials.length > 1 && (
+                    <div className="flex items-center gap-2">
+                      <motion.button
+                        whileTap={{ scale: 0.9 }}
+                        onClick={() =>
+                          setActiveTestimonialIdx((prev) =>
+                            prev === 0 ? testimonials.length - 1 : prev - 1
+                          )
+                        }
+                        className="p-2.5 rounded-full border border-[#E8D7B7] text-[#17345C] hover:bg-[#FFF9F0] transition-colors cursor-pointer"
+                        title="Previous"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </motion.button>
+                      <motion.button
+                        whileTap={{ scale: 0.9 }}
+                        onClick={() =>
+                          setActiveTestimonialIdx((prev) =>
+                            (prev + 1) % testimonials.length
+                          )
+                        }
+                        className="p-2.5 rounded-full border border-[#E8D7B7] text-[#17345C] hover:bg-[#FFF9F0] transition-colors cursor-pointer"
+                        title="Next"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </motion.button>
+                    </div>
+                  )}
                 </div>
               </div>
             </RevealOnScroll>
@@ -1810,150 +1811,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </StaggerItem>
               );
             })}
-          </StaggerGrid>
-        </div>
-      </section>
-
-      {/* SECTION 10: PRICING PREVIEW */}
-      <section className="py-24 bg-[#FFF9F0] border-t border-[#E8D7B7] relative">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 space-y-14">
-          <RevealOnScroll className="text-center max-w-2xl mx-auto space-y-2">
-            <span className="text-xs uppercase tracking-[0.2em] text-[#B88732] font-semibold">
-              Transparent Rates
-            </span>
-            <h2 className="font-serif text-3xl sm:text-5xl text-[#17345C]">
-              Simple, Predictable CAD Pricing
-            </h2>
-            <p className="text-xs text-[#687386] font-normal">
-              Honest investment without hidden model licensing or seat fees.
-            </p>
-          </RevealOnScroll>
-
-          <StaggerGrid className="grid grid-cols-1 md:grid-cols-3 gap-8 items-stretch">
-            {/* Basic Tier */}
-            <StaggerItem>
-              <motion.div
-                whileHover={{ y: -8 }}
-                className="h-full rounded-2xl bg-white border border-[#E8D7B7] p-8 space-y-6 flex flex-col justify-between shadow-xs hover:shadow-lg transition-shadow"
-              >
-                <div className="space-y-3">
-                  <h3 className="font-serif text-2xl text-[#17345C]">Ready CAD Model</h3>
-                  <p className="text-xs text-[#687386] font-normal">
-                    Instant download from our curated catalogue of classic solitaires, halos, and bands.
-                  </p>
-                  <div className="text-3xl font-serif text-[#B88732] font-bold">
-                    $35 - $55
-                    <span className="text-xs text-[#687386] font-normal"> / design</span>
-                  </div>
-                  <ul className="space-y-2 text-xs text-[#17243B] pt-2">
-                    <li className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-[#B88732]" />
-                      <span>Layered Rhino .3DM file</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-[#B88732]" />
-                      <span>Watertight .STL for casting</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-[#B88732]" />
-                      <span>Instant download unlock</span>
-                    </li>
-                  </ul>
-                </div>
-                <button
-                  onClick={() => onNavigate('collections')}
-                  className="w-full py-3 rounded-xl border border-[#E8D7B7] text-xs text-[#17345C] hover:border-[#D9B66F] hover:bg-[#FFF9F0] uppercase tracking-wider font-semibold transition-colors cursor-pointer"
-                >
-                  Browse Catalog
-                </button>
-              </motion.div>
-            </StaggerItem>
-
-            {/* Custom Tier - Most Popular */}
-            <StaggerItem>
-              <motion.div
-                whileHover={{ y: -10, scale: 1.02 }}
-                className="h-full relative rounded-2xl bg-white border-2 border-[#D9B66F] p-8 space-y-6 flex flex-col justify-between shadow-xl"
-              >
-                <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-[#17345C] text-[#FFF9F0] text-[10px] font-bold tracking-widest uppercase shadow-md">
-                  Most Popular for Bespoke
-                </div>
-
-                <div className="space-y-3 pt-2">
-                  <h3 className="font-serif text-2xl text-[#17345C]">Bespoke Custom CAD</h3>
-                  <p className="text-xs text-[#687386] font-normal">
-                    Custom engineering modeled from your client’s sketch or reference photos.
-                  </p>
-                  <div className="text-3xl font-serif text-[#B88732] font-bold">
-                    $65 - $110
-                    <span className="text-xs text-[#687386] font-normal"> / piece</span>
-                  </div>
-                  <ul className="space-y-2 text-xs text-[#17243B] pt-2">
-                    <li className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-[#B88732]" />
-                      <span>48-Hour delivery guarantee</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-[#B88732]" />
-                      <span>2 Rounds of revisions included</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-[#B88732]" />
-                      <span>4K Physically based renders</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-[#B88732]" />
-                      <span>Full manufacturing casting specs</span>
-                    </li>
-                  </ul>
-                </div>
-                <button
-                  onClick={() => onNavigate('custom-design')}
-                  className="btn-navy-luxury w-full py-3 rounded-xl text-xs font-semibold uppercase tracking-wider cursor-pointer"
-                >
-                  Request Custom CAD
-                </button>
-              </motion.div>
-            </StaggerItem>
-
-            {/* High Jewellery Tier */}
-            <StaggerItem>
-              <motion.div
-                whileHover={{ y: -8 }}
-                className="h-full rounded-2xl bg-white border border-[#E8D7B7] p-8 space-y-6 flex flex-col justify-between shadow-xs hover:shadow-lg transition-shadow"
-              >
-                <div className="space-y-3">
-                  <h3 className="font-serif text-2xl text-[#17345C]">Heritage & High Jewellery</h3>
-                  <p className="text-xs text-[#687386] font-normal">
-                    Articulated necklaces, Jadau Kundan Polki sets, and multi-piece bridal suites.
-                  </p>
-                  <div className="text-3xl font-serif text-[#B88732] font-bold">
-                    $140 - $280
-                    <span className="text-xs text-[#687386] font-normal"> / suite</span>
-                  </div>
-                  <ul className="space-y-2 text-xs text-[#17243B] pt-2">
-                    <li className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-[#B88732]" />
-                      <span>Multi-body sub-assemblies</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-[#B88732]" />
-                      <span>Hinges, clasps & tongue mechanisms</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-[#B88732]" />
-                      <span>Priority WhatsApp direct access</span>
-                    </li>
-                  </ul>
-                </div>
-                <button
-                  onClick={() => onNavigate('pricing')}
-                  className="w-full py-3 rounded-xl border border-[#E8D7B7] text-xs text-[#17345C] hover:border-[#D9B66F] hover:bg-[#FFF9F0] uppercase tracking-wider font-semibold transition-colors cursor-pointer"
-                >
-                  View Full Pricing
-                </button>
-              </motion.div>
-            </StaggerItem>
           </StaggerGrid>
         </div>
       </section>

@@ -14,6 +14,92 @@ from .models import Payment, OrderPaymentStage, PaymentPlanTemplate, PaymentPlan
 
 logger = logging.getLogger(__name__)
 
+
+def resolve_advance_percentage(custom_request=None, override_pct=None):
+    """Resolve effective advance/first-payment percentage (1..100)."""
+    if override_pct is not None and float(override_pct) > 0:
+        return round(min(100.0, max(1.0, float(override_pct))), 2)
+    if custom_request is not None and hasattr(custom_request, 'get_effective_advance_percentage'):
+        return round(custom_request.get_effective_advance_percentage(), 2)
+    try:
+        from apps.staff_management.models import PlatformSettings
+        ps = PlatformSettings.load()
+        if ps and ps.advance_payment_percentage is not None and float(ps.advance_payment_percentage) > 0:
+            return round(min(100.0, max(1.0, float(ps.advance_payment_percentage))), 2)
+    except Exception:
+        pass
+    return 10.0
+
+
+def compute_payment_stage_splits(total_price, advance_pct=None, custom_request=None):
+    """
+    Compute dynamic milestone payment stages given total_price and advance_pct.
+    Ensures percentages sum to 100.0 and amounts sum to round(total_price, 2).
+    """
+    total = round(float(total_price or 0.0), 2)
+    adv_pct = resolve_advance_percentage(custom_request=custom_request, override_pct=advance_pct)
+
+    if adv_pct >= 100.0:
+        return [{
+            "label": "Booking Confirmation (100% Advance)",
+            "percentage": 100.0,
+            "amount": total,
+            "order_index": 0,
+            "trigger_type": "immediate",
+        }]
+
+    rem_pct = round(100.0 - adv_pct, 2)
+    adv_amt = round(total * (adv_pct / 100.0), 2)
+
+    if rem_pct <= 30.0:
+        final_amt = round(max(0.0, total - adv_amt), 2)
+        return [
+            {
+                "label": "Booking Confirmation",
+                "percentage": adv_pct,
+                "amount": adv_amt,
+                "order_index": 0,
+                "trigger_type": "immediate",
+            },
+            {
+                "label": "Final CAD Delivery",
+                "percentage": rem_pct,
+                "amount": final_amt,
+                "order_index": 1,
+                "trigger_type": "on_final_delivery",
+            },
+        ]
+
+    mid_pct = 30.0 if rem_pct >= 60.0 else round(rem_pct / 2.0, 2)
+    final_pct = round(rem_pct - mid_pct, 2)
+    mid_amt = round(total * (mid_pct / 100.0), 2)
+    final_amt = round(max(0.0, total - adv_amt - mid_amt), 2)
+
+    return [
+        {
+            "label": "Booking Confirmation",
+            "percentage": adv_pct,
+            "amount": adv_amt,
+            "order_index": 0,
+            "trigger_type": "immediate",
+        },
+        {
+            "label": "Design Approval Milestone",
+            "percentage": mid_pct,
+            "amount": mid_amt,
+            "order_index": 1,
+            "trigger_type": "on_design_approval",
+        },
+        {
+            "label": "Final CAD Delivery",
+            "percentage": final_pct,
+            "amount": final_amt,
+            "order_index": 2,
+            "trigger_type": "on_final_delivery",
+        },
+    ]
+
+
 def attach_payment_plan_to_order(order, template=None):
     """
     Copies a PaymentPlanTemplate's stages onto an Order as OrderPaymentStage rows.
@@ -85,7 +171,7 @@ def process_stage_payment_success(payment_stage, transaction_id=None):
             if order.assigned_staff:
                 from .models import Settlement
                 from decimal import Decimal
-                payout = Decimal(str(order.total_price or '0.00')) * Decimal('0.70')
+                payout = Decimal(str(order.staff_payout_price if order.staff_payout_price is not None else order.calculate_staff_payout()))
                 existing_settle = Settlement.objects.filter(order=order, staff=order.assigned_staff).first()
                 if not existing_settle:
                     Settlement.objects.create(
@@ -134,22 +220,21 @@ def process_full_order_payment_success(order, transaction_id=None, payment_metho
         order_obj = Order.objects.select_for_update().get(id=order.id)
         all_stages = order_obj.payment_stages.all()
 
-        # If order doesn't have payment stages generated yet, create default 10/30/60 stages
+        # If order doesn't have payment stages generated yet, create stages dynamically from custom_request/settings
         if not all_stages.exists():
             total_price = float(order_obj.total_price)
-            advance_amount = round(total_price * 0.10, 2)
-            OrderPaymentStage.objects.create(
-                order=order_obj, label="Booking Confirmation", percentage=10.0, amount=advance_amount,
-                order_index=0, trigger_type="immediate", status=OrderPaymentStage.Status.PAID, paid_at=timezone.now()
-            )
-            OrderPaymentStage.objects.create(
-                order=order_obj, label="Design Approval Milestone", percentage=30.0, amount=round(total_price * 0.30, 2),
-                order_index=1, trigger_type="on_design_approval", status=OrderPaymentStage.Status.PAID, paid_at=timezone.now()
-            )
-            OrderPaymentStage.objects.create(
-                order=order_obj, label="Final CAD Delivery", percentage=60.0, amount=round(total_price * 0.60, 2),
-                order_index=2, trigger_type="on_final_delivery", status=OrderPaymentStage.Status.PAID, paid_at=timezone.now()
-            )
+            splits = compute_payment_stage_splits(total_price, custom_request=getattr(order_obj, 'custom_request', None))
+            for stg_spec in splits:
+                OrderPaymentStage.objects.create(
+                    order=order_obj,
+                    label=stg_spec["label"],
+                    percentage=stg_spec["percentage"],
+                    amount=stg_spec["amount"],
+                    order_index=stg_spec["order_index"],
+                    trigger_type=stg_spec["trigger_type"],
+                    status=OrderPaymentStage.Status.PAID,
+                    paid_at=timezone.now(),
+                )
             all_stages = order_obj.payment_stages.all()
 
         stages_marked_paid = 0
@@ -205,7 +290,7 @@ def process_full_order_payment_success(order, transaction_id=None, payment_metho
 
         if order_obj.assigned_staff:
             from .models import Settlement
-            payout = Decimal(str(order_obj.total_price or '0.00')) * Decimal('0.70')
+            payout = Decimal(str(order_obj.staff_payout_price if order_obj.staff_payout_price is not None else order_obj.calculate_staff_payout()))
             existing_settle = Settlement.objects.filter(order=order_obj, staff=order_obj.assigned_staff).first()
             if not existing_settle:
                 Settlement.objects.create(

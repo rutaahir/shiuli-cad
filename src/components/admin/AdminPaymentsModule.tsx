@@ -264,9 +264,19 @@ export const AdminPaymentsModule: React.FC = () => {
       };
       const list = ensureArray(res);
       const mapped: SettlementRecord[] = list.map((st: any) => {
-        const totalAmt = parseFloat(st.amount || '0');
-        const paidAmt = parseFloat(st.amount_paid || '0');
-        const bal = typeof st.balance_due === 'number' ? st.balance_due : Math.max(0, totalAmt - paidAmt);
+        const rawTotal = parseFloat(st.amount || '0');
+        const rawPaid = parseFloat(st.amount_paid || '0');
+        const totalAmt = typeof st.amount_usd === 'number'
+          ? st.amount_usd
+          : (rawTotal > 500 ? Math.round((rawTotal / 86.85) * 100) / 100 : rawTotal);
+        const paidAmt = typeof st.amount_paid_usd === 'number'
+          ? st.amount_paid_usd
+          : (rawPaid > 500 ? Math.round((rawPaid / 86.85) * 100) / 100 : rawPaid);
+        const bal = typeof st.balance_due_usd === 'number'
+          ? st.balance_due_usd
+          : typeof st.balance_due === 'number' && st.balance_due <= totalAmt
+          ? st.balance_due
+          : Math.max(0, Math.round((totalAmt - paidAmt) * 100) / 100);
         
         let stat: 'unpaid' | 'partial' | 'settled' = 'unpaid';
         if (st.status === 'processed' || (paidAmt >= totalAmt && totalAmt > 0)) {
@@ -440,25 +450,28 @@ export const AdminPaymentsModule: React.FC = () => {
     fetchAnalytics();
   }, []);
 
-  // 1. Gross Studio Revenue (Total Contract / Booking Value of all Client Inflows in USD)
+  // 1. Gross Studio Revenue (Verified Paid Client Inflows in USD)
   const grossStudioRevenue = React.useMemo(() => {
-    if (clientPayments.length === 0 && analyticsSummary?.gross_revenue_inr) {
-      return Math.round((analyticsSummary.gross_revenue_inr / 86.85) * 100) / 100;
+    if (clientPayments.length === 0 && analyticsSummary?.total_revenue_usd) {
+      return Math.round(Number(analyticsSummary.total_revenue_usd) * 100) / 100;
     }
     const computed = clientPayments.reduce((acc, p) => {
-      // For Custom Orders: full total contract value
-      const amt = (typeof p.order_total_val === 'number' && p.order_total_val > 0)
-        ? p.order_total_val
-        : (p.amount_raw || 0);
-      return acc + amt;
+      if (p.entry_type === 'order' || p.order_id) {
+        return acc + (typeof p.order_paid_val === 'number' ? p.order_paid_val : 0);
+      }
+      if (p.purchase_id || p.entry_type === 'purchase') {
+        const isPaid = p.raw_status === 'paid' || p.status.toLowerCase().includes('paid');
+        return isPaid ? acc + (p.amount_raw || 0) : acc;
+      }
+      return p.raw_status === 'paid' ? acc + (p.amount_raw || 0) : acc;
     }, 0);
-    return computed > 0 ? Math.round(computed * 100) / 100 : (analyticsSummary?.gross_revenue_inr ? Math.round((analyticsSummary.gross_revenue_inr / 86.85) * 100) / 100 : 0);
+    return Math.round(computed * 100) / 100;
   }, [clientPayments, analyticsSummary]);
 
   // 2. Verified Client Collections (Audited / Cleared Cash Inflow into Studio Account in USD)
   const verifiedClientCollections = React.useMemo(() => {
-    if (clientPayments.length === 0 && analyticsSummary?.total_revenue_inr) {
-      return Math.round((analyticsSummary.total_revenue_inr / 86.85) * 100) / 100;
+    if (clientPayments.length === 0 && analyticsSummary?.total_revenue_usd) {
+      return Math.round(Number(analyticsSummary.total_revenue_usd) * 100) / 100;
     }
     const computed = clientPayments.reduce((acc, p) => {
       // Custom Orders: strictly verified paid amounts
@@ -482,11 +495,11 @@ export const AdminPaymentsModule: React.FC = () => {
         const isPaid = p.raw_status === 'paid' || p.status.toLowerCase().includes('paid');
         return isPaid ? acc + (p.amount_raw || 0) : acc;
       }
-      // File modifications / other: strictly only verified
-      const isPaid = p.raw_status === 'paid' || p.status.toLowerCase().includes('paid') || p.status.toLowerCase().includes('agreed');
+      // File modifications / other: strictly only verified paid
+      const isPaid = p.raw_status === 'paid';
       return isPaid ? acc + (p.amount_raw || 0) : acc;
     }, 0);
-    return computed > 0 ? Math.round(computed * 100) / 100 : (analyticsSummary?.total_revenue_inr ? Math.round((analyticsSummary.total_revenue_inr / 86.85) * 100) / 100 : 0);
+    return computed > 0 ? Math.round(computed * 100) / 100 : (analyticsSummary?.total_revenue_usd ? Math.round(Number(analyticsSummary.total_revenue_usd) * 100) / 100 : 0);
   }, [clientPayments, analyticsSummary]);
 
   // Pending Collections Amount (Client payments submitted & awaiting admin verification)
@@ -533,31 +546,34 @@ export const AdminPaymentsModule: React.FC = () => {
   const totalSettledAmount = settlements.reduce((acc, it) => acc + (it.amountPaid || 0), 0);
   const totalCommitted = settlements.reduce((acc, it) => acc + it.payoutAmount, 0);
 
-  // Overall Financial Division between Admin and Staff across all orders
+  // Overall Financial Division between Admin and Staff across verified paid collections
   const financialDivision = React.useMemo(() => {
-    const totalGross = grossStudioRevenue;
-    
-    // Sum staff share from all orders & bookings in ledger
-    let staffShare = clientPayments.reduce((acc, p) => acc + (p.staff_payout_val || 0), 0);
-    if (staffShare === 0 && totalCommitted > 0) {
-      staffShare = totalCommitted;
-    }
+    const totalGross = verifiedClientCollections;
 
-    const adminShare = Math.max(0, totalGross - staffShare);
-    const staffPct = totalGross > 0 ? Math.round((staffShare / totalGross) * 100) : 0;
-    const adminPct = totalGross > 0 ? Math.round((adminShare / totalGross) * 100) : 100;
-
-    // Custom CAD Orders split
+    // Custom CAD Orders split (proportional to actual verified paid amounts)
     const customOrders = clientPayments.filter((p) => p.entry_type === 'order' || p.order_id);
-    const customGross = customOrders.reduce((acc, p) => acc + (p.order_total_val || p.amount_raw || 0), 0);
-    const customStaff = customOrders.reduce((acc, p) => acc + (p.staff_payout_val || 0), 0);
+    const customGross = customOrders.reduce((acc, p) => acc + (p.order_paid_val || 0), 0);
+    const customStaff = customOrders.reduce((acc, p) => {
+      const paid = p.order_paid_val || 0;
+      if (paid <= 0) return acc;
+      const tot = p.order_total_val || paid;
+      const ratio = tot > 0 ? Math.min(1, paid / tot) : 0;
+      return acc + (p.staff_payout_val || 0) * ratio;
+    }, 0);
     const customAdmin = Math.max(0, customGross - customStaff);
 
-    // Ready CAD Catalog Purchases split (Admin 20% platform fee on staff products, 100% on atelier products)
-    const storePurchases = clientPayments.filter((p) => p.entry_type === 'purchase' || p.purchase_id);
+    // Ready CAD Catalog Purchases split (strictly paid purchases)
+    const storePurchases = clientPayments.filter(
+      (p) => (p.entry_type === 'purchase' || p.purchase_id) && (p.raw_status === 'paid' || p.status?.toLowerCase().includes('paid'))
+    );
     const storeGross = storePurchases.reduce((acc, p) => acc + (p.amount_raw || 0), 0);
     const storeStaff = storePurchases.reduce((acc, p) => acc + (p.staff_payout_val || 0), 0);
     const storeAdmin = Math.max(0, storeGross - storeStaff);
+
+    const staffShare = customStaff + storeStaff;
+    const adminShare = Math.max(0, totalGross - staffShare);
+    const staffPct = totalGross > 0 ? Math.round((staffShare / totalGross) * 100) : 0;
+    const adminPct = totalGross > 0 ? Math.round((adminShare / totalGross) * 100) : 100;
 
     return {
       totalGross: Math.round(totalGross * 100) / 100,
@@ -572,7 +588,7 @@ export const AdminPaymentsModule: React.FC = () => {
       storeStaff: Math.round(storeStaff * 100) / 100,
       storeAdmin: Math.round(storeAdmin * 100) / 100,
     };
-  }, [grossStudioRevenue, clientPayments, totalCommitted]);
+  }, [verifiedClientCollections, clientPayments]);
 
   // 4. Net Studio Retained Profit & Margin
   const netStudioProfit = financialDivision.totalAdminShare;
@@ -872,7 +888,7 @@ export const AdminPaymentsModule: React.FC = () => {
               Net retained studio profit margin
             </div>
             <div className="pt-1 border-t border-blue-200/80 text-[10px] text-blue-700 font-sans">
-              30% Custom CAD margin + 20% Staff sales / 100% Atelier sales
+              Verified Custom CAD margin + Staff &amp; Atelier catalog sales
             </div>
           </div>
 
@@ -908,7 +924,7 @@ export const AdminPaymentsModule: React.FC = () => {
               <span>Revenue Division Ratio: Admin vs Artisan Modellers</span>
             </span>
             <span className="text-[11px] text-slate-500 font-sans">
-              Custom CAD Orders: <strong>70% Modeller / 30% Studio</strong> • Staff Catalog Sales: <strong>80% Staff / 20% Studio</strong>
+              Custom CAD Orders: <strong>Dynamic Studio Fee (Default 80% Modeller / 20% Studio)</strong> • Staff Catalog Sales: <strong>Category Commission Split</strong>
             </span>
           </div>
 

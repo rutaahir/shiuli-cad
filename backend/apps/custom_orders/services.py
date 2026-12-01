@@ -217,11 +217,12 @@ def complete_order(order_id, staff_user):
     # Create settlement record automatically
     try:
         from apps.payments.models import Settlement
+        payout_val = order.staff_payout_price if order.staff_payout_price is not None else order.calculate_staff_payout()
         Settlement.objects.get_or_create(
             order=order,
             staff=staff_user,
             defaults={
-                'amount': order.total_price * 0.70,  # e.g., 70% payouts to staff
+                'amount': payout_val,
                 'status': Settlement.Status.PENDING
             }
         )
@@ -238,3 +239,59 @@ def complete_order(order_id, staff_user):
     )
 
     return order
+
+
+def cleanup_expired_unpaid_custom_orders(days=30):
+    """
+    Auto-expires CustomRequests agreed more than `days` ago without advance payment,
+    and removes/cancels their unpaid AWAITING_PAYMENT Orders so they no longer appear in Admin.
+    """
+    from datetime import timedelta
+    from django.db.models.functions import Coalesce
+    from apps.custom_orders.models import CustomRequest
+    from apps.payments.models import Payment, OrderPaymentStage
+
+    cutoff = timezone.now() - timedelta(days=days)
+    now = timezone.now()
+
+    expired_reqs = (
+        CustomRequest.objects.annotate(expiry_anchor=Coalesce('agreed_at', 'created_at'))
+        .filter(status=CustomRequest.Status.AGREED, expiry_anchor__lte=cutoff)
+    )
+    for req in expired_reqs:
+        linked_order = getattr(req, 'order', None)
+        if linked_order:
+            has_success_pay = (
+                linked_order.advance_paid
+                or linked_order.balance_paid
+                or Payment.objects.filter(order=linked_order, status=Payment.Status.SUCCESS).exists()
+                or OrderPaymentStage.objects.filter(order=linked_order, status=OrderPaymentStage.Status.PAID).exists()
+            )
+            if has_success_pay:
+                continue
+            linked_order.delete()
+
+        req.delete()
+
+    # Also clean up any orphaned unpaid CUSTOM AWAITING_PAYMENT orders older than `days`
+    stale_orders = Order.objects.filter(
+        order_type=Order.OrderType.CUSTOM,
+        status=Order.Status.AWAITING_PAYMENT,
+        advance_paid=False,
+        balance_paid=False,
+        created_at__lte=cutoff,
+    ).select_related('custom_request')
+
+    for ord_obj in stale_orders:
+        if Payment.objects.filter(order=ord_obj, status=Payment.Status.SUCCESS).exists():
+            continue
+        if OrderPaymentStage.objects.filter(order=ord_obj, status=OrderPaymentStage.Status.PAID).exists():
+            continue
+        req_ref = ord_obj.custom_request
+        if req_ref:
+            anchor = req_ref.agreed_at or req_ref.created_at
+            if anchor and anchor > cutoff:
+                continue
+        ord_obj.delete()
+        if req_ref and not Order.objects.filter(custom_request=req_ref).exists():
+            req_ref.delete()

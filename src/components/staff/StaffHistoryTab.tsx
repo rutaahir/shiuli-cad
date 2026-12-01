@@ -16,11 +16,11 @@ export const StaffHistoryTab: React.FC<StaffHistoryTabProps> = ({ earnings, staf
       return;
     }
 
-    const headers = 'Order Number,Design Title,Completed Date,Payout Amount (INR),QA Status,Settlement Status\n';
+    const headers = 'Order Number,Design Title,Completed Date,Payout Amount (USD),Type / QA Status,Settlement Status\n';
     const rows = earnings
       .map(
         (e) =>
-          `"${e.orderNumber}","${e.title.replace(/"/g, '""')}","${e.completedDate}",${e.amount},"Passed","${e.status}"`
+          `"${e.orderNumber}","${e.title.replace(/"/g, '""')}","${e.completedDate}",${e.amount.toFixed(2)},"${e.entrySource === 'storefront_sale' ? 'Catalog Approved' : 'SOW Passed'}","${e.status}"`
       )
       .join('\n');
 
@@ -100,9 +100,15 @@ export const StaffHistoryTab: React.FC<StaffHistoryTabProps> = ({ earnings, staf
                       ${item.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="p-4">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600" /> SOW Passed
-                      </span>
+                      {item.entrySource === 'storefront_sale' ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
+                          <CheckCircle2 className="w-3 h-3 text-blue-600" /> Storefront Sale
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" /> SOW Passed
+                        </span>
+                      )}
                     </td>
                     <td className="p-4 text-right">
                       <button
