@@ -90,6 +90,7 @@ let state: CatalogState = {
 
 const listeners = new Set<Listener>();
 let fetchPromise: Promise<void> | null = null;
+let lastAttemptAt: number | null = null;
 
 function notify() {
   listeners.forEach((fn) => fn({ ...state }));
@@ -240,6 +241,7 @@ function formatErrorReason(reason: unknown): string {
 
 export async function fetchCatalog(force = false): Promise<void> {
   const CACHE_TTL = 60_000; // 1 minute
+  const ERROR_COOLDOWN_MS = 5_000; // Prevent retry storms when backend is down
   const now = Date.now();
   if (
     !force &&
@@ -250,8 +252,12 @@ export async function fetchCatalog(force = false): Promise<void> {
   ) {
     return;
   }
+  if (!force && state.isError && lastAttemptAt && now - lastAttemptAt < ERROR_COOLDOWN_MS) {
+    return;
+  }
 
   if (fetchPromise) return fetchPromise;
+  lastAttemptAt = now;
 
   // On retry/force, clear any prior error message immediately to show in-flight retry
   state = {
@@ -370,6 +376,11 @@ export async function fetchCatalog(force = false): Promise<void> {
         errorDetails: hasError ? errors : null,
         lastFetchedAt: !hasError || (catsResult.status === 'fulfilled' || prodsResult.status === 'fulfilled') ? Date.now() : state.lastFetchedAt,
       };
+      if (!hasError) {
+        autoRetryCount = 0;
+      } else {
+        scheduleAutoRetry();
+      }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       console.error('[catalogStore] unexpected fetchCatalog error:', message);
@@ -384,6 +395,7 @@ export async function fetchCatalog(force = false): Promise<void> {
           products: message,
         },
       };
+      scheduleAutoRetry();
     } finally {
       state = {
         ...state,
@@ -397,7 +409,24 @@ export async function fetchCatalog(force = false): Promise<void> {
   return fetchPromise;
 }
 
+let autoRetryCount = 0;
+let autoRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleAutoRetry() {
+  if (typeof window === 'undefined' || autoRetryTimer || autoRetryCount >= 3) return;
+  autoRetryCount += 1;
+  autoRetryTimer = setTimeout(() => {
+    autoRetryTimer = null;
+    fetchCatalog(true);
+  }, 2500);
+}
+
 export function retryCatalog(): Promise<void> {
+  if (autoRetryTimer) {
+    clearTimeout(autoRetryTimer);
+    autoRetryTimer = null;
+  }
+  autoRetryCount = 0;
   return fetchCatalog(true);
 }
 

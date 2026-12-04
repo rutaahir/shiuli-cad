@@ -137,6 +137,7 @@ function getInitialCountryState(): CountryContextState {
 }
 
 let globalCountryState: CountryContextState = getInitialCountryState();
+let countryInitStarted = false;
 
 const listeners = new Set<(state: CountryContextState) => void>();
 
@@ -144,41 +145,61 @@ function notifyListeners() {
   listeners.forEach((listener) => listener({ ...globalCountryState }));
 }
 
-/** Automatic Geo-IP detection */
+/** Automatic Geo-IP detection (respects explicit manual selection only; otherwise checks live IP so VPNs work immediately) */
 async function autoDetectCustomerCountry(): Promise<string> {
-  // 1. Check cached/selected country in localStorage first
-  const saved = typeof window !== 'undefined' ? localStorage.getItem('shiuli_customer_country') : null;
-  if (saved && saved.trim().length === 2) {
-    return saved.trim().toUpperCase();
-  }
-
-  // 2. Browser Timezone & Locale
-  const guessed = guessCountryFromBrowser();
-  if (guessed && guessed !== 'US') {
-    localStorage.setItem('shiuli_customer_country', guessed);
-    return guessed;
-  }
-
-  // 3. Fast Geo-IP lookup
+  // 1. Respect explicit manual country selection if user chose one in selector
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2000);
-    const res = await fetch('https://api.country.is/', { signal: controller.signal });
-    clearTimeout(timer);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && typeof data.country === 'string' && data.country.trim().length === 2) {
-        const detected = data.country.trim().toUpperCase();
-        localStorage.setItem('shiuli_customer_country', detected);
-        return detected;
+    if (typeof window !== 'undefined') {
+      const isManual = localStorage.getItem('shiuli_customer_country_manual') === '1';
+      const saved = localStorage.getItem('shiuli_customer_country');
+      if (isManual && saved && saved.trim().length === 2) {
+        return saved.trim().toUpperCase();
       }
     }
-  } catch {
-    // GeoIP fetch timed out or offline, proceed to fallback
+  } catch {}
+
+  // 2. Live Geo-IP lookup (works immediately with VPNs regardless of OS timezone)
+  const geoEndpoints: Array<{ url: string; extract: (d: any) => string | undefined }> = [
+    { url: 'https://api.country.is/', extract: (d) => d?.country },
+    { url: 'https://get.geojs.io/v1/ip/country.json', extract: (d) => d?.country },
+  ];
+
+  for (const ep of geoEndpoints) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      const res = await fetch(ep.url, { signal: controller.signal, cache: 'no-store' });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json();
+        const code = ep.extract(data);
+        if (typeof code === 'string' && code.trim().length === 2) {
+          const detected = code.trim().toUpperCase();
+          try {
+            localStorage.setItem('shiuli_customer_country', detected);
+          } catch {}
+          return detected;
+        }
+      }
+    } catch {
+      // Try next GeoIP provider
+    }
   }
 
-  const fallback = guessed || 'IN';
-  localStorage.setItem('shiuli_customer_country', fallback);
+  // 3. Offline fallback: cached country -> browser timezone -> IN
+  try {
+    if (typeof window !== 'undefined') {
+      const cached = localStorage.getItem('shiuli_customer_country');
+      if (cached && cached.trim().length === 2) {
+        return cached.trim().toUpperCase();
+      }
+    }
+  } catch {}
+
+  const fallback = guessCountryFromBrowser() || 'IN';
+  try {
+    localStorage.setItem('shiuli_customer_country', fallback);
+  } catch {}
   return fallback;
 }
 
@@ -193,10 +214,10 @@ export async function initCountryContext(): Promise<void> {
     const res = await fetch(`/api/catalog/country-context/?country=${encodeURIComponent(detectedCountry)}`);
     if (res.ok) {
       const data = await res.json();
-      const finalCountry = data.country || detectedCountry;
-      const finalCurrency = data.currency || (finalCountry === 'IN' ? 'INR' : 'USD');
-      const finalSymbol = data.symbol || (finalCountry === 'IN' ? '₹' : '$');
-      const finalRate = Number(data.exchange_rate) || (finalCurrency === 'INR' ? 86.85 : 1.0);
+      const finalCountry = (data.country || detectedCountry || 'IN').toUpperCase();
+      const finalCurrency = finalCountry === 'IN' ? 'INR' : 'USD';
+      const finalSymbol = finalCountry === 'IN' ? '₹' : '$';
+      const finalRate = finalCurrency === 'INR' ? (Number(data.exchange_rate) || 86.85) : 1.0;
       globalCountryState = {
         country: finalCountry,
         countryName: data.country_name || (finalCountry === 'IN' ? 'India' : 'United States'),
@@ -218,14 +239,16 @@ export async function initCountryContext(): Promise<void> {
 
   // Fallback if network offline
   const match = FALLBACK_COUNTRIES.find((c) => c.code === detectedCountry) || FALLBACK_COUNTRIES[0];
+  const fallbackCurrency = match.code === 'IN' ? 'INR' : 'USD';
+  const fallbackSymbol = match.code === 'IN' ? '₹' : '$';
   globalCountryState = {
     ...globalCountryState,
     country: match.code,
     countryName: match.name,
-    currency: match.currency,
-    symbol: match.symbol,
+    currency: fallbackCurrency,
+    symbol: fallbackSymbol,
     flag: match.flag,
-    exchangeRate: FALLBACK_RATES[match.currency] || 1.0,
+    exchangeRate: fallbackCurrency === 'INR' ? (FALLBACK_RATES.INR || 86.85) : 1.0,
     isLoading: false,
   };
   localStorage.setItem('shiuli_customer_country', match.code);
@@ -235,16 +258,19 @@ export async function initCountryContext(): Promise<void> {
 /** Explicitly change the selected country */
 export function setCustomerCountry(countryCode: string): void {
   const code = (countryCode || 'IN').toUpperCase().trim();
-  localStorage.setItem('shiuli_customer_country', code);
+  try {
+    localStorage.setItem('shiuli_customer_country', code);
+    localStorage.setItem('shiuli_customer_country_manual', '1');
+  } catch {}
 
   const matched = globalCountryState.supportedCountries.find((c) => c.code === code) ||
     FALLBACK_COUNTRIES.find((c) => c.code === code);
 
-  const targetCurrency = matched ? matched.currency : 'USD';
-  const targetSymbol = matched ? matched.symbol : '$';
+  const targetCurrency = code === 'IN' ? 'INR' : 'USD';
+  const targetSymbol = code === 'IN' ? '₹' : '$';
   const targetFlag = matched ? matched.flag : '🌐';
   const targetName = matched ? matched.name : `Country (${code})`;
-  const targetRate = globalCountryState.rates[targetCurrency] || FALLBACK_RATES[targetCurrency] || 1.0;
+  const targetRate = targetCurrency === 'INR' ? (globalCountryState.rates.INR || FALLBACK_RATES.INR || 86.85) : 1.0;
 
   globalCountryState = {
     ...globalCountryState,
@@ -333,12 +359,10 @@ export function resolveDisplayPrice(
   forcedRates?: Record<string, number>
 ): PriceDisplayResult {
   const currentCountry = (forcedCountryCode || globalCountryState.country || 'IN').toUpperCase();
-  const matched = globalCountryState.supportedCountries.find((c) => c.code === currentCountry) ||
-    FALLBACK_COUNTRIES.find((c) => c.code === currentCountry);
-  const currentCurrency = matched?.currency || (currentCountry === 'IN' ? 'INR' : 'USD');
-  const currentSymbol = matched?.symbol || (currentCountry === 'IN' ? '₹' : '$');
+  const currentCurrency = currentCountry === 'IN' ? 'INR' : 'USD';
+  const currentSymbol = currentCountry === 'IN' ? '₹' : '$';
   const rates = forcedRates || globalCountryState.rates || FALLBACK_RATES;
-  const currentRate = rates[currentCurrency] || FALLBACK_RATES[currentCurrency] || (currentCurrency === 'INR' ? 86.85 : 1.0);
+  const currentRate = currentCurrency === 'INR' ? (rates.INR || FALLBACK_RATES.INR || 86.85) : 1.0;
 
   const isCommercial = licenseType === 'commercial';
   const commercialMarkup = 1.8; // +80%
@@ -475,8 +499,9 @@ export function useCustomerCountry() {
 
   useEffect(() => {
     listeners.add(setState);
-    // On initial mount, trigger background context fetch if not yet initialized
-    if (globalCountryState.supportedCountries.length <= FALLBACK_COUNTRIES.length) {
+    // Always run Geo-IP country detection once on page load so VPN/IP changes take effect immediately
+    if (!countryInitStarted) {
+      countryInitStarted = true;
       initCountryContext();
     }
     return () => {

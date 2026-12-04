@@ -264,11 +264,13 @@ class ApiClient {
     sessionStorage.clear();
   }
 
-  // Generic Request Method with automatic 401 token refresh
-  async request<T>(endpoint: string, options: RequestInit = {}, retryCount = 0): Promise<T> {
+  // Generic Request Method with automatic 401 token refresh & transient GET retries
+  async request<T>(endpoint: string, options: RequestInit = {}, retryCount = 0, transientRetry = 0): Promise<T> {
     const sanitizedEndpoint = endpoint.startsWith('/api/') ? endpoint.substring(4) : (endpoint.startsWith('/') ? endpoint : '/' + endpoint);
     const url = `${API_BASE_URL}${sanitizedEndpoint}`;
     const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+    const method = (options.method || 'GET').toUpperCase();
+    const isIdempotent = method === 'GET' || method === 'HEAD';
 
     let headers = this.getHeaders(options.headers as Record<string, string>, isFormData);
 
@@ -277,6 +279,15 @@ class ApiClient {
         ...options,
         headers,
       });
+
+      if (
+        isIdempotent &&
+        transientRetry < 2 &&
+        (response.status === 500 || response.status === 502 || response.status === 503 || response.status === 504)
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 600 * (transientRetry + 1)));
+        return this.request<T>(endpoint, options, retryCount, transientRetry + 1);
+      }
 
       if (response.status === 401 && retryCount === 0 && !endpoint.includes('/auth/login/') && !endpoint.includes('/auth/refresh/')) {
         try {
@@ -304,6 +315,10 @@ class ApiClient {
       return await this.handleResponse<T>(response);
     } catch (error: any) {
       if (error instanceof TypeError && error.message.includes('fetch')) {
+        if (isIdempotent && transientRetry < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 600 * (transientRetry + 1)));
+          return this.request<T>(endpoint, options, retryCount, transientRetry + 1);
+        }
         const netErr: any = new Error(
           'Django REST API server is offline or unreachable at http://localhost:8000.'
         );

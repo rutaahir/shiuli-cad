@@ -240,8 +240,18 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             'stone_count', 'status', 'rejection_reason', 'is_bestseller',
             'is_new', 'is_featured', 'casting_tips', 'specs', 'formats_available',
             'images', 'primary_image', 'files', 'has_purchased', 'created_at', 'approved_at',
-            'sales_count', 'sales_earned_usd'
+            'sales_count', 'sales_earned_usd', 'in_portfolio'
         ]
+
+    def get_in_portfolio(self, obj):
+        try:
+            from apps.portfolio.models import PortfolioItem
+            from django.db.models import Q
+            return PortfolioItem.objects.filter(
+                Q(specs__source_product_id=obj.id) | Q(title__iexact=obj.title)
+            ).exists()
+        except Exception:
+            return False
 
     def get_sales_count(self, obj):
         try:

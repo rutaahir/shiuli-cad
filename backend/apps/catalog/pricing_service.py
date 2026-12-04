@@ -410,8 +410,8 @@ def resolve_product_pricing(
     """
     country = (country_code or "IN").strip().upper()
     country_info = get_country_info(country)
-    target_currency = country_info["currency"]
-    currency_symbol = country_info["symbol"]
+    target_currency = "INR" if country == "IN" else "USD"
+    currency_symbol = "₹" if country == "IN" else "$"
     country_name = country_info["name"]
 
     pricing_mode = getattr(product, "pricing_mode", "global")
