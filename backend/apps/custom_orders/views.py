@@ -2152,10 +2152,20 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         ring_size = data.get('ring_size', '')
         ring_size_standard = data.get('ring_size_standard', 'US')
-        target_weight_grams = data.get('target_weight_grams')
+        raw_weight = data.get('target_weight_grams')
+        target_weight_grams = (
+            raw_weight
+            if raw_weight is not None and str(raw_weight).strip().lower() not in ('', 'null', 'none')
+            else None
+        )
         description = data.get('description', '') or data.get('design_brief', '')
         special_instructions = data.get('special_instructions', '') or title
-        needed_by_date = data.get('needed_by_date')
+        raw_needed_by = data.get('needed_by_date')
+        needed_by_date = (
+            raw_needed_by
+            if raw_needed_by is not None and str(raw_needed_by).strip().lower() not in ('', 'null', 'none')
+            else None
+        )
         admin_call_notes = data.get('admin_call_notes', '')
 
         # Telegram, Address & Company extra details
@@ -2183,7 +2193,11 @@ class OrderViewSet(viewsets.ModelViewSet):
         staff_payout_price = round(total_price * multiplier, 2)
 
         advance_amount = Decimal(str(data.get('advance_amount', round(total_price * Decimal('0.10'), 2))))
-        advance_paid = bool(data.get('advance_paid', True))
+        raw_adv_paid = data.get('advance_paid', True)
+        if isinstance(raw_adv_paid, str):
+            advance_paid = raw_adv_paid.strip().lower() in ('true', '1', 'yes', 'on')
+        else:
+            advance_paid = bool(raw_adv_paid)
         deadline_hours = int(data.get('deadline_hours', 72))
         due_at = timezone.now() + timedelta(hours=deadline_hours)
 
@@ -2241,6 +2255,28 @@ class OrderViewSet(viewsets.ModelViewSet):
                 contact_phone=client_phone or client.phone_number,
                 admin_call_notes=admin_call_notes
             )
+
+        # Save any reference photos uploaded by admin so assigned staff can view them
+        uploaded_images = []
+        if hasattr(request, 'FILES'):
+            for key in ('reference_images', 'images', 'sketches'):
+                for f in request.FILES.getlist(key):
+                    if f not in uploaded_images:
+                        uploaded_images.append(f)
+            single_ref = request.FILES.get('reference_image')
+            if single_ref and single_ref not in uploaded_images:
+                uploaded_images.insert(0, single_ref)
+
+        if uploaded_images:
+            if not custom_req.reference_image:
+                custom_req.reference_image = uploaded_images[0]
+                custom_req.save(update_fields=['reference_image'])
+            for img in uploaded_images:
+                CustomRequestImage.objects.create(
+                    request=custom_req,
+                    image=img,
+                    is_draft=False,
+                )
 
         # 6. Create or update Order linked to custom_req
         existing_order = Order.objects.filter(custom_request=custom_req).first() if custom_req else None

@@ -672,9 +672,10 @@ class ApiClient {
   // Admin Order Placement & Management Endpoints
   async adminCreateOrder(orderData: any) {
     this.ensureAdminToken();
+    const isFormData = typeof FormData !== 'undefined' && orderData instanceof FormData;
     return await this.request<any>('/orders/admin-create/', {
       method: 'POST',
-      body: JSON.stringify(orderData),
+      body: isFormData ? orderData : JSON.stringify(orderData),
     });
   }
 

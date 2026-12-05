@@ -28,7 +28,9 @@ import {
   Building,
   MessageSquare,
   MessageCircle,
-  ExternalLink
+  ExternalLink,
+  Upload,
+  Image as ImageIcon
 } from 'lucide-react';
 
 export const COMMON_CATEGORIES = [
@@ -133,6 +135,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   const [deadlineHours, setDeadlineHours] = useState<number>(72);
   const [assignedStaffId, setAssignedStaffId] = useState<string>('');
   const [adminCallNotes, setAdminCallNotes] = useState<string>('');
+  const [referencePhotos, setReferencePhotos] = useState<{ file: File; previewUrl: string }[]>([]);
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -214,9 +217,35 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         setAssignedStaffId('');
         setAdminCallNotes('');
       }
+      setReferencePhotos((prev) => {
+        prev.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+        return [];
+      });
       setErrorMsg(null);
     }
   }, [isOpen, initialValues]);
+
+  const handleAddReferenceFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const validImages = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    if (validImages.length === 0) {
+      setErrorMsg('Please select valid image files (JPG, PNG, WEBP, etc.).');
+      return;
+    }
+    const nextItems = validImages.map((file) => ({
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setReferencePhotos((prev) => [...prev, ...nextItems]);
+  };
+
+  const handleRemoveReferencePhoto = (idx: number) => {
+    setReferencePhotos((prev) => {
+      const target = prev[idx];
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((_, i) => i !== idx);
+    });
+  };
 
   if (!isOpen) return null;
 
@@ -303,7 +332,22 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         admin_call_notes: adminCallNotes.trim(),
       };
 
-      const created = await api.adminCreateOrder(payload);
+      let requestBody: any = payload;
+      if (referencePhotos.length > 0) {
+        const formData = new FormData();
+        Object.entries(payload).forEach(([key, val]) => {
+          if (val !== undefined && val !== null) {
+            formData.append(key, String(val));
+          }
+        });
+        formData.append('reference_image', referencePhotos[0].file);
+        referencePhotos.forEach((p) => {
+          formData.append('reference_images', p.file);
+        });
+        requestBody = formData;
+      }
+
+      const created = await api.adminCreateOrder(requestBody);
       onSuccess(created);
       onClose();
     } catch (err: any) {
@@ -606,6 +650,100 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                   className="w-full px-3.5 py-1.5 rounded-xl bg-[#FAF9F5] border border-[#E8D7B7] text-xs focus:outline-none focus:border-[#C9A227]"
                 />
               </div>
+            </div>
+
+            {/* Reference Photos / Sketches for Assigned Staff */}
+            <div className="pt-2 border-t border-[#E8D7B7]/60 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-[#17243B] flex items-center gap-1.5">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#C9A227]" />
+                  Reference Photos / Sketches for Modeller
+                </label>
+                <span className="text-[11px] text-slate-500">
+                  Visible to assigned staff &amp; Staff Pool
+                </span>
+              </div>
+
+              {initialValues && (initialValues.reference_image || (Array.isArray(initialValues.sketches) && initialValues.sketches.length > 0)) && (
+                <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-[#FAF9F5] border border-[#E8D7B7]">
+                  <span className="text-[11px] font-medium text-[#7A6648] mr-1">Existing request photos:</span>
+                  {initialValues.reference_image && (
+                    <img
+                      src={initialValues.reference_image}
+                      alt="Existing reference"
+                      className="w-11 h-11 rounded-lg object-cover border border-[#E8D7B7]"
+                    />
+                  )}
+                  {Array.isArray(initialValues.sketches) &&
+                    initialValues.sketches.map((sk: any, idx: number) => {
+                      const src = sk?.image_url || sk?.image;
+                      if (!src || src === initialValues.reference_image) return null;
+                      return (
+                        <img
+                          key={sk?.id || idx}
+                          src={src}
+                          alt={`Existing sketch ${idx + 1}`}
+                          className="w-11 h-11 rounded-lg object-cover border border-[#E8D7B7]"
+                        />
+                      );
+                    })}
+                </div>
+              )}
+
+              <label
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleAddReferenceFiles(e.dataTransfer.files);
+                }}
+                className="flex flex-col items-center justify-center gap-1.5 px-4 py-4 rounded-xl border-2 border-dashed border-[#D8C59B] bg-[#FAF9F5] hover:bg-[#F5EFE0] hover:border-[#C9A227] transition-colors cursor-pointer text-center"
+              >
+                <Upload className="w-5 h-5 text-[#B88732]" />
+                <span className="text-xs font-semibold text-[#17243B]">
+                  Click to upload or drag &amp; drop reference images
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  PNG, JPG, WEBP — upload one or multiple angles/sketches
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e) => {
+                    handleAddReferenceFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              {referencePhotos.length > 0 && (
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 pt-1">
+                  {referencePhotos.map((item, idx) => (
+                    <div
+                      key={`${item.file.name}-${idx}`}
+                      className="relative group rounded-xl overflow-hidden border border-[#E8D7B7] bg-white aspect-square"
+                    >
+                      <img
+                        src={item.previewUrl}
+                        alt={item.file.name}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveReferencePhoto(idx)}
+                        title="Remove image"
+                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600 transition-colors"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                      <div className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[9px] px-1.5 py-0.5 truncate">
+                        {idx === 0 ? 'Primary • ' : ''}{item.file.name}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
