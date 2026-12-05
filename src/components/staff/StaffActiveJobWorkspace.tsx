@@ -1587,14 +1587,21 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6 animate-fadeIn"
           onClick={() => setActiveZoomImage(null)}
         >
-          <div className="relative max-w-4xl max-h-[85vh] rounded-2xl overflow-hidden border-2 border-[#D4AF37] shadow-2xl bg-black">
+          <div
+            className="relative max-w-4xl max-h-[88vh] flex items-center justify-center rounded-2xl overflow-hidden border-2 border-[#D4AF37] shadow-2xl bg-black"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               onClick={() => setActiveZoomImage(null)}
-              className="absolute top-4 right-4 p-2 rounded-full bg-black/60 text-white hover:bg-black"
+              className="absolute top-4 right-4 z-10 p-2 rounded-full bg-black/70 text-white hover:bg-black"
             >
               <X className="w-5 h-5" />
             </button>
-            <img src={activeZoomImage} alt="Full Reference Zoom" className="w-full h-full object-contain" />
+            <img
+              src={activeZoomImage}
+              alt="Full Reference Zoom"
+              className="max-w-full max-h-[88vh] w-auto h-auto object-contain"
+            />
           </div>
         </div>
       )}

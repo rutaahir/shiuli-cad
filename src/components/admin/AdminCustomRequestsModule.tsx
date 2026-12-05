@@ -1456,9 +1456,9 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                           <div
                             key={sk.id}
                             onClick={() => setLightboxImage(imgUrl)}
-                            className="w-16 h-16 rounded-xl overflow-hidden border border-[#E8D7B7] cursor-pointer shrink-0 hover:border-[#C9A227] hover:shadow-md transition-all relative group"
+                            className="w-16 h-16 rounded-xl overflow-hidden border border-[#E8D7B7] bg-slate-100 cursor-pointer shrink-0 hover:border-[#C9A227] hover:shadow-md transition-all relative group"
                           >
-                            <img src={imgUrl} alt="Sketch" className="w-full h-full object-cover" />
+                            <img src={imgUrl} alt="Sketch" className="w-full h-full object-contain" />
                             <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
                               <Eye className="w-4 h-4" />
                             </div>
@@ -1929,14 +1929,21 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6 animate-fadeIn"
           onClick={() => setLightboxImage(null)}
         >
-          <div className="relative max-w-3xl max-h-[80vh] rounded-2xl overflow-hidden border-2 border-[#D4AF37] bg-black">
+          <div
+            className="relative max-w-4xl max-h-[88vh] flex items-center justify-center rounded-2xl overflow-hidden border-2 border-[#D4AF37] bg-black shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               onClick={() => setLightboxImage(null)}
-              className="absolute top-3 right-3 p-1.5 rounded-full bg-black/60 text-white hover:bg-black cursor-pointer"
+              className="absolute top-3 right-3 z-10 p-1.5 rounded-full bg-black/70 text-white hover:bg-black cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
-            <img src={lightboxImage} alt="Sketch" className="w-full h-full object-contain" />
+            <img
+              src={lightboxImage}
+              alt="Sketch"
+              className="max-w-full max-h-[88vh] w-auto h-auto object-contain"
+            />
           </div>
         </div>
       )}
