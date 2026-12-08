@@ -348,6 +348,109 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
 
         return Response(CustomRequestSerializer(custom_req, context={'request': request}).data)
 
+    # ADMIN RECORD CASH PAYMENT RECEIVED FOR A CUSTOM REQUEST ORDER
+    @action(detail=True, methods=['post'], permission_classes=[IsAdmin], url_path='record-cash-payment')
+    def record_cash_payment(self, request, pk=None):
+        from apps.payments.models import Payment, OrderPaymentStage
+        from apps.payments.services import compute_payment_stage_splits, release_order_to_pool
+        from django.db.models import Sum
+
+        custom_req = self.get_object()
+        raw_amount = request.data.get('amount')
+        note = str(request.data.get('note', '') or '').strip()
+
+        try:
+            cash_amount = Decimal(str(raw_amount))
+            if cash_amount <= 0:
+                raise ValueError()
+        except Exception:
+            return Response({"error": "Please enter a valid cash amount greater than 0."}, status=status.HTTP_400_BAD_REQUEST)
+
+        order = getattr(custom_req, 'order', None)
+        if not order or getattr(order, 'is_deleted', False):
+            return Response({"error": "No active order linked to this custom request yet. Accept the quote first."}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            order_obj = Order.objects.select_for_update().get(id=order.id)
+            now = timezone.now()
+
+            # Ensure payment stages exist
+            if not order_obj.payment_stages.exists():
+                adv_pct = custom_req.get_effective_advance_percentage()
+                splits = compute_payment_stage_splits(float(order_obj.total_price), advance_pct=adv_pct, custom_request=custom_req)
+                for stg_spec in splits:
+                    OrderPaymentStage.objects.create(
+                        order=order_obj,
+                        label=stg_spec["label"],
+                        percentage=stg_spec["percentage"],
+                        amount=stg_spec["amount"],
+                        order_index=stg_spec["order_index"],
+                        trigger_type=stg_spec["trigger_type"],
+                        status=OrderPaymentStage.Status.DUE if stg_spec["order_index"] == 0 else OrderPaymentStage.Status.LOCKED,
+                    )
+
+            total_paid_before = Payment.objects.filter(
+                order=order_obj,
+                status=Payment.Status.SUCCESS
+            ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+            total_paid_after = total_paid_before + cash_amount
+
+            if total_paid_after >= order_obj.total_price:
+                pay_type = Payment.PaymentType.FULL if total_paid_before == 0 else Payment.PaymentType.BALANCE
+            elif not order_obj.advance_paid:
+                pay_type = Payment.PaymentType.ADVANCE
+            else:
+                pay_type = Payment.PaymentType.BALANCE
+
+            Payment.objects.create(
+                order=order_obj,
+                payment_type=pay_type,
+                amount=cash_amount,
+                gateway_transaction_id=f"CASH_{order_obj.id}_{int(now.timestamp())}",
+                payment_method="cash",
+                payment_details=note or "Cash payment received by Studio Admin",
+                status=Payment.Status.SUCCESS,
+                admin_verified_at=now,
+                admin_verified_by=request.user,
+            )
+
+            # Mark stages paid sequentially based on cumulative verified payments
+            cumulative_needed = Decimal('0.00')
+            for stg in order_obj.payment_stages.order_by('order_index'):
+                cumulative_needed += Decimal(str(stg.amount))
+                if total_paid_after >= cumulative_needed and stg.status != OrderPaymentStage.Status.PAID:
+                    stg.status = OrderPaymentStage.Status.PAID
+                    stg.paid_at = now
+                    stg.save(update_fields=['status', 'paid_at'])
+
+            if total_paid_after >= Decimal(str(order_obj.advance_amount or 0)) or order_obj.payment_stages.filter(order_index=0, status=OrderPaymentStage.Status.PAID).exists():
+                order_obj.advance_paid = True
+            if total_paid_after >= Decimal(str(order_obj.total_price or 0)):
+                order_obj.balance_paid = True
+
+            if order_obj.advance_paid and order_obj.status == Order.Status.AWAITING_PAYMENT:
+                order_obj.status = Order.Status.IN_DESIGN
+                order_obj.unassigned_since = now
+                order_obj.save(update_fields=['advance_paid', 'balance_paid', 'status', 'unassigned_since'])
+                release_order_to_pool(order_obj)
+            else:
+                order_obj.save(update_fields=['advance_paid', 'balance_paid'])
+
+            inr_approx = int(round(float(cash_amount) * 86.85))
+            OrderMilestone.objects.create(
+                order=order_obj,
+                stage=f"Cash payment recorded by Admin: ${float(cash_amount):.2f} USD (≈ ₹{inr_approx:,})" + (f" • {note}" if note else "")
+            )
+            create_notification(
+                recipient=order_obj.client,
+                title="Cash Payment Recorded",
+                body=f"Studio recorded your cash payment of ${float(cash_amount):.2f} USD (≈ ₹{inr_approx:,}) for Order #{order_obj.id}.",
+                notification_type="payment_received",
+                related_order=order_obj
+            )
+
+        return Response(CustomRequestSerializer(custom_req, context={'request': request}).data)
+
     # ADMIN CALL & CONSULTATION NOTES (SAVED PER PARTICULAR ORDER/REQUEST)
     @action(detail=True, methods=['post', 'patch'], permission_classes=[permissions.IsAuthenticated], url_path='update-notes')
     def update_notes(self, request, pk=None):
@@ -949,11 +1052,13 @@ class OrderViewSet(viewsets.ModelViewSet):
             status=Order.Status.IN_DESIGN,
             assigned_staff__isnull=True,
             is_deleted=False
-        ).exclude(
-            order_type=Order.OrderType.CUSTOM,
-            advance_paid=False,
-            balance_paid=False,
-        ).order_by('unassigned_since', '-created_at')
+        ).filter(
+            Q(order_type=Order.OrderType.FILE_EDIT)
+            | Q(advance_paid=True)
+            | Q(balance_paid=True)
+            | Q(payment_stages__status='paid')
+            | Q(custom_request__request_mode='direct')
+        ).distinct().order_by('unassigned_since', '-created_at')
 
         # Use StaffOrderSerializer (Price completely absent)
         serializer = StaffOrderSerializer(pool_orders, many=True, context={'request': request})
@@ -1139,8 +1244,9 @@ class OrderViewSet(viewsets.ModelViewSet):
             logger.warning("Could not fetch Google Drive file metadata for %s: %s", drive_file_id, meta_err)
 
         with transaction.atomic():
-            # Delete existing deliverable for this file_type and current_version
-            OrderDeliverable.objects.filter(order=order, file_type=file_type, version=order.current_version).delete()
+            # Allow multiple render images per version; replace single-slot CAD/video/archive files
+            if file_type != 'render':
+                OrderDeliverable.objects.filter(order=order, file_type=file_type, version=order.current_version).delete()
 
             deliverable = OrderDeliverable.objects.create(
                 order=order,
@@ -1152,6 +1258,15 @@ class OrderViewSet(viewsets.ModelViewSet):
                 file_size_bytes=actual_size if actual_size > 0 else None
             )
 
+        return Response(StaffOrderSerializer(order, context={'request': request}).data)
+
+    @action(detail=True, methods=['delete'], permission_classes=[IsStaffOrAdmin], url_path=r'deliverables/(?P<del_id>\d+)')
+    def delete_deliverable(self, request, pk=None, del_id=None):
+        order = self.get_object()
+        deliverable = OrderDeliverable.objects.filter(id=del_id, order=order).first()
+        if not deliverable:
+            return Response({"error": "Deliverable not found."}, status=status.HTTP_404_NOT_FOUND)
+        deliverable.delete()
         return Response(StaffOrderSerializer(order, context={'request': request}).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsStaffOrAdmin], url_path='upload-deliverable')
@@ -1198,8 +1313,9 @@ class OrderViewSet(viewsets.ModelViewSet):
         file_size_bytes = getattr(file_obj, 'size', None)
 
         with transaction.atomic():
-            # Delete existing deliverable for this file_type and current_version to ensure clean replacement for the active round
-            OrderDeliverable.objects.filter(order=order, file_type=file_type, version=order.current_version).delete()
+            # Allow multiple render images per version; replace single-slot CAD/video/archive files
+            if file_type != 'render':
+                OrderDeliverable.objects.filter(order=order, file_type=file_type, version=order.current_version).delete()
 
             deliverable = OrderDeliverable(
                 order=order,
@@ -2322,6 +2438,8 @@ class OrderViewSet(viewsets.ModelViewSet):
             )
 
         # 7. Payment Stages
+        if existing_order:
+            order.payment_stages.all().delete()
         stage0_status = OrderPaymentStage.Status.PAID if advance_paid else OrderPaymentStage.Status.DUE
         OrderPaymentStage.objects.create(
             order=order,
@@ -2498,7 +2616,17 @@ class OrderViewSet(viewsets.ModelViewSet):
                 pass
 
         if 'advance_paid' in data:
-            order.advance_paid = bool(data['advance_paid'])
+            raw_ap = data['advance_paid']
+            if isinstance(raw_ap, str):
+                order.advance_paid = raw_ap.strip().lower() in ('true', '1', 'yes', 'on')
+            else:
+                order.advance_paid = bool(raw_ap)
+            if order.advance_paid:
+                from apps.payments.models import OrderPaymentStage
+                order.payment_stages.filter(order_index=0, status=OrderPaymentStage.Status.DUE).update(
+                    status=OrderPaymentStage.Status.PAID,
+                    paid_at=timezone.now()
+                )
 
         # 5. Deadlines & Schedule
         if 'due_at' in data and data['due_at']:

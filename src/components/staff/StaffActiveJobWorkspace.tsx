@@ -249,15 +249,13 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
     setUploadProgress({});
   };
 
-  // Handle File Upload to Backend with Strict Validation & Direct Google Drive Streaming for Large CAD Files
+  // Handle File Upload to Backend (supports multiple files for 'render' slot)
   const handleFileSelected = async (fileType: string, e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files: File[] = Array.from(e.target.files || []) as File[];
+    if (files.length === 0) return;
 
     setUploadError(null);
 
-    // Client-side File Type Extension Validation
-    const ext = file.name.split('.').pop()?.toLowerCase() || '';
     const validExts: { [key: string]: string[] } = {
       '3dm': ['3dm', 'rhino'],
       'stl': ['stl'],
@@ -267,32 +265,38 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
     };
 
     const allowed = validExts[fileType] || [];
-    if (allowed.length > 0 && !allowed.includes(ext)) {
-      const errMsg = `Invalid file format '.${ext}' for ${fileType.toUpperCase()} slot. Expected format: ${allowed.map(a => '.' + a).join(', ')}`;
-      setUploadError(errMsg);
-      if (fileInputRefs.current[fileType]) {
-        fileInputRefs.current[fileType]!.value = '';
+    for (const file of files) {
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      if (allowed.length > 0 && !allowed.includes(ext)) {
+        const errMsg = `Invalid file format '.${ext}' for ${fileType.toUpperCase()} slot. Expected format: ${allowed.map(a => '.' + a).join(', ')}`;
+        setUploadError(errMsg);
+        if (fileInputRefs.current[fileType]) {
+          fileInputRefs.current[fileType]!.value = '';
+        }
+        return;
       }
-      return;
     }
 
     const controller = new AbortController();
     uploadAbortControllerRef.current = controller;
     setUploadingFileType(fileType);
-    setSelectedUploadFile({ file, fileType });
-    setUploadProgress({ [fileType]: 0 });
 
     try {
-      await api.uploadOrderDeliverable(
-        effectiveOrderId,
-        file,
-        fileType,
-        (percent) => {
-          setUploadProgress(prev => ({ ...prev, [fileType]: percent }));
-        },
-        controller.signal
-      );
-
+      const toUpload = fileType === 'render' ? files : [files[0]];
+      for (const file of toUpload) {
+        if (controller.signal.aborted) break;
+        setSelectedUploadFile({ file, fileType });
+        setUploadProgress({ [fileType]: 0 });
+        await api.uploadOrderDeliverable(
+          effectiveOrderId,
+          file,
+          fileType,
+          (percent) => {
+            setUploadProgress(prev => ({ ...prev, [fileType]: percent }));
+          },
+          controller.signal
+        );
+      }
       await fetchOrderDetails();
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted) {
@@ -311,6 +315,15 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
     }
   };
 
+  const handleDeleteDeliverable = async (delId: number) => {
+    try {
+      await api.request(`/orders/${effectiveOrderId}/deliverables/${delId}/`, { method: 'DELETE' });
+      await fetchOrderDetails();
+    } catch (err: any) {
+      setUploadError(err?.message || 'Failed to delete render image.');
+    }
+  };
+
   // Deliverables helper
   const getDeliverableByType = (type: string) => {
     return deliverablesList.find((d: any) => d.file_type === type);
@@ -318,7 +331,8 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
 
   const rhinoDeliverable = getDeliverableByType('3dm');
   const stlDeliverable = getDeliverableByType('stl');
-  const renderDeliverable = getDeliverableByType('render') || (orderData?.preview_image ? { filename: 'Client_Preview_Render.png', uploaded_at: orderData.created_at } : null);
+  const renderDeliverables = deliverablesList.filter((d: any) => d.file_type === 'render');
+  const renderDeliverable = renderDeliverables[0] || (orderData?.preview_image ? { filename: 'Client_Preview_Render.png', uploaded_at: orderData.created_at } : null);
   const videoDeliverable = getDeliverableByType('video');
   const zipDeliverable = getDeliverableByType('zip');
 
@@ -1084,25 +1098,26 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
                 )}
               </div>
 
-              {/* Slot 3: Client-Facing Render Preview (.JPG/.PNG) */}
+              {/* Slot 3: Client-Facing Render Previews (.JPG/.PNG - Multiple Allowed) */}
               <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E8D7B7] space-y-3">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-mono font-bold text-[#17243B]">3. Render Preview (.JPG/.PNG)</span>
-                  {renderDeliverable ? (
+                  <span className="font-mono font-bold text-[#17243B]">3. Render Previews (.JPG/.PNG)</span>
+                  {renderDeliverables.length > 0 || renderDeliverable ? (
                     <span className="text-emerald-700 font-bold text-[10px] flex items-center gap-1 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                      <CheckCircle2 className="w-3 h-3" /> Attached
+                      <CheckCircle2 className="w-3 h-3" /> {renderDeliverables.length || 1} Attached
                     </span>
                   ) : (
-                    <span className="text-slate-500 font-medium text-[10px]">Optional</span>
+                    <span className="text-slate-500 font-medium text-[10px]">Multiple Allowed</span>
                   )}
                 </div>
                 <p className="text-[11px] text-[#6B7280]">
-                  Client-facing preview render (becomes visible to client after Admin approval).
+                  Upload one or multiple preview renders for Admin QC &amp; client sharing.
                 </p>
 
                 <input
                   type="file"
                   accept="image/*"
+                  multiple
                   ref={(el) => (fileInputRefs.current['render'] = el)}
                   onChange={(e) => handleFileSelected('render', e)}
                   className="hidden"
@@ -1140,37 +1155,43 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
                     className="w-full py-2.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <ImageIcon className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    <span>{renderDeliverable ? 'Replace Render' : 'Upload Render'}</span>
+                    <span>{renderDeliverables.length > 0 ? 'Add More Render Images' : 'Upload Render Images'}</span>
                   </button>
                 )}
 
-                {renderDeliverable && (
-                  <div className="text-[10px] font-mono text-emerald-800 bg-emerald-50 p-2.5 rounded-lg border border-emerald-200 space-y-1.5">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="font-bold truncate flex-1">🖼️ {renderDeliverable.filename || 'Preview_Render.png'}</div>
-                      {renderDeliverable.id && (
-                        <a
-                          href={`/api/orders/${effectiveOrderId}/deliverables/${renderDeliverable.id}/download/?token=${localStorage.getItem('shiuli_access_token') || ''}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="p-1 hover:bg-emerald-100 rounded text-emerald-800 transition-colors shrink-0"
-                          title="Download / Inspect attached deliverable"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                        </a>
-                      )}
-                    </div>
-                    <div className="text-[9px] text-emerald-700 flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <span>{renderDeliverable.file_size || 'Preview Image'}</span>
-                        {renderDeliverable.storage_provider === 'gdrive' && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-100/90 text-emerald-900 font-sans font-semibold text-[9px] border border-emerald-300">
-                            <Cloud className="w-2.5 h-2.5 text-emerald-700" /> Google Drive
-                          </span>
-                        )}
+                {renderDeliverables.length > 0 && (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                    {renderDeliverables.map((rDel: any, idx: number) => (
+                      <div key={rDel.id || idx} className="text-[10px] font-mono text-emerald-800 bg-emerald-50 p-2 rounded-lg border border-emerald-200 flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold truncate">🖼️ {rDel.filename || `Render_${idx + 1}.png`}</div>
+                          <div className="text-[9px] text-emerald-700">{rDel.file_size || 'Preview Image'}</div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {rDel.id && (
+                            <>
+                              <a
+                                href={`/api/orders/${effectiveOrderId}/deliverables/${rDel.id}/download/?token=${localStorage.getItem('shiuli_access_token') || ''}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="p-1 hover:bg-emerald-100 rounded text-emerald-800 transition-colors"
+                                title="Download / Inspect render"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteDeliverable(rDel.id)}
+                                className="p-1 hover:bg-rose-100 rounded text-rose-600 transition-colors cursor-pointer"
+                                title="Remove this render"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
-                      <span>Uploaded {new Date(renderDeliverable.uploaded_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                    </div>
+                    ))}
                   </div>
                 )}
               </div>

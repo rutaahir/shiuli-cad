@@ -9,6 +9,7 @@ import {
 import {
   MessageSquare,
   CheckCircle2,
+  DollarSign,
   Send,
   User,
   Clock,
@@ -177,6 +178,9 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
   const [defaultAdvancePct, setDefaultAdvancePct] = useState<number>(40);
   const [advancePctInput, setAdvancePctInput] = useState<number | ''>(40);
   const [isSavingAdvPct, setIsSavingAdvPct] = useState<boolean>(false);
+  const [cashAmountInput, setCashAmountInput] = useState<string>('');
+  const [cashNoteInput, setCashNoteInput] = useState<string>('');
+  const [isRecordingCash, setIsRecordingCash] = useState<boolean>(false);
   const [textMessageInput, setTextMessageInput] = useState<string>('');
   const [isSending, setIsSending] = useState(false);
   const [adminNotesDraft, setAdminNotesDraft] = useState<string>('');
@@ -588,6 +592,33 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
       alert(err?.message || 'Failed to update advance payment percentage');
     } finally {
       setIsSavingAdvPct(false);
+    }
+  };
+
+  const handleRecordCashPayment = async (reqId: number) => {
+    const amt = Number(cashAmountInput);
+    if (!amt || amt <= 0) {
+      alert('Please enter a valid cash amount greater than $0.');
+      return;
+    }
+    setIsRecordingCash(true);
+    try {
+      try { await api.ensureAdminToken(); } catch {}
+      const updated = await api.request<CustomRequestItem>(`/custom-requests/${reqId}/record-cash-payment/`, {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: amt,
+          note: cashNoteInput.trim(),
+        }),
+      });
+      setRequests((prev) => prev.map((r) => (r.id === reqId ? updated : r)));
+      setCashAmountInput('');
+      setCashNoteInput('');
+      alert(`Cash payment of $${amt.toFixed(2)} USD (≈ ₹${Math.round(amt * 86.85).toLocaleString('en-IN')}) recorded and synced to Payments & Customer Dashboard.`);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to record cash payment');
+    } finally {
+      setIsRecordingCash(false);
     }
   };
 
@@ -1794,6 +1825,51 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                           >
                             {isSavingAdvPct ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
                             <span>Update Advance %</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Record Cash Payment Received */}
+                      {orderObj && !orderObj.is_fully_paid && (
+                        <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 flex-1">
+                            <span className="font-bold text-emerald-950 flex items-center gap-1">
+                              <DollarSign className="w-3.5 h-3.5 text-emerald-700" />
+                              Cash Received ($):
+                            </span>
+                            <div className="relative w-28">
+                              <span className="absolute left-2.5 top-1 text-slate-500 text-xs font-bold">$</span>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                value={cashAmountInput}
+                                onChange={(e) => setCashAmountInput(e.target.value)}
+                                placeholder="0.00"
+                                className="w-full pl-6 pr-2 py-1 text-xs rounded-lg bg-white border border-emerald-300 font-mono font-bold text-[#17243B] focus:outline-none focus:border-emerald-600"
+                              />
+                            </div>
+                            {cashAmountInput && Number(cashAmountInput) > 0 && (
+                              <span className="text-[11px] font-mono font-bold text-emerald-800">
+                                ≈ ₹{Math.round(Number(cashAmountInput) * 86.85).toLocaleString('en-IN')}
+                              </span>
+                            )}
+                            <input
+                              type="text"
+                              value={cashNoteInput}
+                              onChange={(e) => setCashNoteInput(e.target.value)}
+                              placeholder="Cash receipt note (optional)..."
+                              className="flex-1 min-w-[160px] px-2.5 py-1 text-xs rounded-lg bg-white border border-emerald-200 text-[#17243B] focus:outline-none focus:border-emerald-600"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRecordCashPayment(activeReq.id)}
+                            disabled={isRecordingCash || !cashAmountInput || Number(cashAmountInput) <= 0}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            {isRecordingCash ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
+                            <span>Record Cash Payment</span>
                           </button>
                         </div>
                       )}

@@ -22,6 +22,7 @@ import {
   Play,
   Film,
   MessageSquare,
+  MessageCircle,
   Volume2,
   Image as ImageIcon,
   RefreshCw,
@@ -54,6 +55,7 @@ export const AdminApprovalsModule: React.FC = () => {
   const [downloadingDelId, setDownloadingDelId] = useState<number | null>(null);
   const [modalTab, setModalTab] = useState<'render' | 'video'>('render');
   const [activeVideoUrl, setActiveVideoUrl] = useState<string | null>(null);
+  const [activeRenderUrl, setActiveRenderUrl] = useState<string | null>(null);
 
   // Category switch: CAD Designs vs CAD Designer Applications vs Client Reviews
   const [approvalCategory, setApprovalCategory] = useState<'designs' | 'applications' | 'reviews'>('designs');
@@ -95,8 +97,10 @@ export const AdminApprovalsModule: React.FC = () => {
         setActiveVideoUrl(null);
       }
       setModalTab('render');
+      setActiveRenderUrl(inspectingItem.thumbnail || null);
     } else {
       setActiveVideoUrl(null);
+      setActiveRenderUrl(null);
       setModalTab('render');
     }
   }, [inspectingItem]);
@@ -199,6 +203,8 @@ export const AdminApprovalsModule: React.FC = () => {
               currentVersion: ord.current_version || 1,
               revisionRequests: ord.revision_requests || [],
               isRevisionRequested: isRevision,
+              clientPhone: ord.client?.phone_number || req.contact_phone || fe.contact_phone || '',
+              clientName: ord.client?.first_name ? `${ord.client.first_name} ${ord.client.last_name || ''}`.trim() : (req.contact_name || fe.contact_name || 'Client'),
             } as any);
           }
         });
@@ -1012,38 +1018,91 @@ export const AdminApprovalsModule: React.FC = () => {
             </div>
           </div>
 
-          {/* Central High-Res Image or Video Display */}
-          <div className="flex-1 flex items-center justify-center py-4 overflow-hidden relative">
-            <div className="max-w-4xl max-h-[70vh] w-full h-full flex items-center justify-center relative rounded-2xl overflow-hidden border border-white/15 bg-black/60 shadow-2xl">
-              {modalTab === 'video' && activeVideoUrl ? (
-                <video
-                  src={activeVideoUrl}
-                  controls
-                  autoPlay
-                  loop
-                  className="max-w-full max-h-full object-contain filter drop-shadow-2xl"
-                />
-              ) : (
-                <img
-                  src={inspectingItem.thumbnail}
-                  alt={inspectingItem.title}
-                  className="max-w-full max-h-full object-contain filter drop-shadow-2xl"
-                />
-              )}
-              <div className="absolute bottom-3 left-3 px-3 py-1 rounded-lg bg-black/70 backdrop-blur border border-white/20 text-[11px] font-mono text-[#F5E7A3] flex items-center gap-1.5">
-                {modalTab === 'video' ? (
-                  <>
-                    <Film className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    <span>🎥 360° Turntable CAD QC Video Player</span>
-                  </>
-                ) : (
-                  <>
-                    <span>🔍 High-Resolution CAD Master Render Inspection</span>
-                  </>
+          {/* Central High-Res Image or Video Display + Multi-Render Gallery & WhatsApp Share */}
+          {(() => {
+            const renderDels = ((inspectingItem as any).deliverables || []).filter((d: any) => d.file_type === 'render');
+            const renderUrls: { id?: any; url: string; name: string }[] = renderDels
+              .map((d: any, idx: number) => ({
+                id: d.id,
+                url: d.file_url || d.file || inspectingItem.thumbnail,
+                name: d.filename || `Render_${idx + 1}.png`,
+              }))
+              .filter((r: any) => Boolean(r.url));
+            if (renderUrls.length === 0 && inspectingItem.thumbnail) {
+              renderUrls.push({ url: inspectingItem.thumbnail, name: 'Preview_Render.png' });
+            }
+            const displayedRender = activeRenderUrl || renderUrls[0]?.url || inspectingItem.thumbnail;
+            const rawPhone = String((inspectingItem as any).clientPhone || '').replace(/\D/g, '');
+            const handleShareWhatsApp = () => {
+              const clientName = (inspectingItem as any).clientName || 'Client';
+              const linksText = renderUrls.map((r, i) => `${i + 1}. ${r.url}`).join('\n');
+              const msg = `Hello ${clientName}, here are the CAD render preview images for "${inspectingItem.title}":\n${linksText}`;
+              const waBase = rawPhone ? `https://wa.me/${rawPhone}` : 'https://wa.me/';
+              window.open(`${waBase}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+            };
+
+            return (
+              <div className="flex-1 flex flex-col items-center justify-center py-3 overflow-hidden relative gap-3">
+                <div className="max-w-4xl max-h-[60vh] w-full flex-1 flex items-center justify-center relative rounded-2xl overflow-hidden border border-white/15 bg-black/60 shadow-2xl">
+                  {modalTab === 'video' && activeVideoUrl ? (
+                    <video
+                      src={activeVideoUrl}
+                      controls
+                      autoPlay
+                      loop
+                      className="max-w-full max-h-full object-contain filter drop-shadow-2xl"
+                    />
+                  ) : (
+                    <img
+                      src={displayedRender}
+                      alt={inspectingItem.title}
+                      className="max-w-full max-h-full object-contain filter drop-shadow-2xl"
+                    />
+                  )}
+                  <div className="absolute bottom-3 left-3 px-3 py-1 rounded-lg bg-black/70 backdrop-blur border border-white/20 text-[11px] font-mono text-[#F5E7A3] flex items-center gap-1.5">
+                    {modalTab === 'video' ? (
+                      <>
+                        <Film className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        <span>🎥 360° Turntable CAD QC Video Player</span>
+                      </>
+                    ) : (
+                      <span>🔍 High-Resolution CAD Master Render Inspection</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleShareWhatsApp}
+                    className="absolute bottom-3 right-3 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer"
+                    title={rawPhone ? `Share render images to WhatsApp (+${rawPhone})` : 'Share render images on WhatsApp'}
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Share Images to WhatsApp{rawPhone ? ` (${(inspectingItem as any).clientPhone})` : ''}</span>
+                  </button>
+                </div>
+
+                {renderUrls.length > 1 && (
+                  <div className="flex items-center gap-2 overflow-x-auto max-w-4xl px-2 py-1">
+                    {renderUrls.map((r, idx) => (
+                      <button
+                        type="button"
+                        key={r.id || idx}
+                        onClick={() => {
+                          setModalTab('render');
+                          setActiveRenderUrl(r.url);
+                        }}
+                        className={`w-14 h-14 rounded-xl overflow-hidden border-2 transition-all shrink-0 cursor-pointer ${
+                          displayedRender === r.url ? 'border-[#D4AF37] scale-105 shadow-lg' : 'border-white/20 opacity-70 hover:opacity-100'
+                        }`}
+                        title={r.name}
+                      >
+                        <img src={r.url} alt={r.name} className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* File Edit Customer Original CAD File & Brief */}
           {(inspectingItem as any).isFileEdit && (inspectingItem as any).fileEditRequest && (
