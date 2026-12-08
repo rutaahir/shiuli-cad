@@ -273,12 +273,8 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
                 return Response({"error": "Invalid advance_payment_percentage value."}, status=status.HTTP_400_BAD_REQUEST)
 
         f_price = float(price)
-        if f_price > 500:
-            usd_val = round(f_price / 86.85, 2)
-            inr_val = int(round(f_price))
-        else:
-            usd_val = round(f_price, 2)
-            inr_val = int(round(f_price * 86.85))
+        usd_val = round(f_price, 2)
+        inr_val = int(round(f_price * 86.85))
 
         eff_adv = custom_req.get_effective_advance_percentage()
         disp = f"${usd_val:.2f} USD (≈ ₹{inr_val:,})"
@@ -342,10 +338,7 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
             disp_counter = ""
             if counter_price:
                 f_c = float(counter_price)
-                if f_c > 500:
-                    disp_counter = f"${round(f_c / 86.85, 2):.2f} USD (≈ ₹{int(round(f_c)):,})"
-                else:
-                    disp_counter = f"${round(f_c, 2):.2f} USD (≈ ₹{int(round(f_c * 86.85)):,})"
+                disp_counter = f"${round(f_c, 2):.2f} USD (≈ ₹{int(round(f_c * 86.85)):,})"
             create_notification(
                 recipient=recipient,
                 title="New Negotiation Counter-Offer",
@@ -421,9 +414,8 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
         adv_pct = custom_req.get_effective_advance_percentage()
         splits = compute_payment_stage_splits(total_price, advance_pct=adv_pct, custom_request=custom_req)
         advance_amount = splits[0]["amount"]
-        is_usd = total_price <= 500
-        order_currency = "USD" if is_usd else "INR"
-        orig_price_usd = total_price if is_usd else round(total_price / 86.85, 2)
+        order_currency = "USD"
+        orig_price_usd = round(total_price, 2)
 
         existing_order = getattr(custom_req, 'order', None)
         if not existing_order or getattr(existing_order, 'is_deleted', False):
@@ -2278,12 +2270,23 @@ class OrderViewSet(viewsets.ModelViewSet):
                     is_draft=False,
                 )
 
+        # Save voice note / audio recording if provided by admin
+        uploaded_voice = None
+        if hasattr(request, 'FILES'):
+            uploaded_voice = request.FILES.get('voice_note') or request.FILES.get('voice_recording')
+        if uploaded_voice and custom_req:
+            custom_req.voice_note = uploaded_voice
+            custom_req.save(update_fields=['voice_note'])
+
         # 6. Create or update Order linked to custom_req
         existing_order = Order.objects.filter(custom_request=custom_req).first() if custom_req else None
         if existing_order:
             order = existing_order
             order.assigned_staff = assigned_staff
             order.total_price = total_price
+            order.currency = "USD"
+            order.original_price_usd = total_price
+            order.exchange_rate = Decimal("86.85")
             order.admin_commission_percentage = commission_pct
             order.staff_payout_price = staff_payout_price
             order.advance_amount = advance_amount
@@ -2303,6 +2306,9 @@ class OrderViewSet(viewsets.ModelViewSet):
                 custom_request=custom_req,
                 assigned_staff=assigned_staff,
                 total_price=total_price,
+                currency="USD",
+                original_price_usd=total_price,
+                exchange_rate=Decimal("86.85"),
                 admin_commission_percentage=commission_pct,
                 staff_payout_price=staff_payout_price,
                 advance_amount=advance_amount,

@@ -300,6 +300,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
             status: 'available',
             rawDetails: req,
             isFileEdit: false,
+            voiceNoteUrl: req?.voice_note || undefined,
           };
         });
         setAvailableJobs(mapped);

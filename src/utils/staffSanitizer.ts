@@ -19,9 +19,9 @@ export function sanitizeOrderBriefForStaff(text: string | null | undefined): str
     ''
   );
 
-  // 2. Remove standard customer PII lines (Name, Phone, WhatsApp, Email, Address, etc.)
+  // 2. Remove standard customer PII & non-manufacturing lines (Name, Phone, WhatsApp, Email, Address, Company, Shipping, Telegram, etc.)
   cleaned = cleaned.replace(
-    /^(?:[•\-*]\s*)?(?:Name|Full Name|Customer Name|Client Name|Contact Name|Contact|WhatsApp|WhatsApp\s*\/\s*Phone|Phone|Phone Number|Mobile|Cell|Tel|Email|Email Address|Address|City|Country|Pincode):\s*[^\n\r]*$/gim,
+    /^(?:[•\-*]\s*)?(?:Name|Full Name|Customer Name|Client Name|Contact Name|Contact|WhatsApp|WhatsApp\s*\/\s*Phone|Phone|Phone Number|Mobile|Cell|Tel|Email|Email Address|Address|City|Country|Pincode|Company\/Brand|Company|Brand|Telegram|Shipping\/Studio Address|Shipping Address|Studio Address):\s*[^\n\r]*$/gim,
     ''
   );
 

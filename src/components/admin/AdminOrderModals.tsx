@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { StaffMember } from '../../types';
 import { api } from '../../services/api';
 import {
@@ -30,7 +30,10 @@ import {
   MessageCircle,
   ExternalLink,
   Upload,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Mic,
+  Square,
+  Volume2
 } from 'lucide-react';
 
 export const COMMON_CATEGORIES = [
@@ -136,6 +139,11 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   const [assignedStaffId, setAssignedStaffId] = useState<string>('');
   const [adminCallNotes, setAdminCallNotes] = useState<string>('');
   const [referencePhotos, setReferencePhotos] = useState<{ file: File; previewUrl: string }[]>([]);
+  const [voiceNoteFile, setVoiceNoteFile] = useState<File | null>(null);
+  const [voiceNotePreviewUrl, setVoiceNotePreviewUrl] = useState<string | null>(null);
+  const [isRecordingVoice, setIsRecordingVoice] = useState<boolean>(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -221,6 +229,10 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         prev.forEach((p) => URL.revokeObjectURL(p.previewUrl));
         return [];
       });
+      if (voiceNotePreviewUrl) URL.revokeObjectURL(voiceNotePreviewUrl);
+      setVoiceNoteFile(null);
+      setVoiceNotePreviewUrl(null);
+      setIsRecordingVoice(false);
       setErrorMsg(null);
     }
   }, [isOpen, initialValues]);
@@ -245,6 +257,55 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
       if (target) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((_, i) => i !== idx);
     });
+  };
+
+  const handleStartVoiceRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        const file = new File([blob], `admin-voice-brief-${Date.now()}.webm`, { type: 'audio/webm' });
+        if (voiceNotePreviewUrl) URL.revokeObjectURL(voiceNotePreviewUrl);
+        setVoiceNoteFile(file);
+        setVoiceNotePreviewUrl(URL.createObjectURL(blob));
+        stream.getTracks().forEach((t) => t.stop());
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecordingVoice(true);
+    } catch {
+      setErrorMsg('Microphone access denied or unavailable. You can upload an audio file instead.');
+    }
+  };
+
+  const handleStopVoiceRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+    setIsRecordingVoice(false);
+  };
+
+  const handleUploadVoiceFile = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    if (!file.type.startsWith('audio/')) {
+      setErrorMsg('Please select a valid audio file (MP3, WAV, M4A, WEBM, OGG).');
+      return;
+    }
+    if (voiceNotePreviewUrl) URL.revokeObjectURL(voiceNotePreviewUrl);
+    setVoiceNoteFile(file);
+    setVoiceNotePreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handleRemoveVoiceNote = () => {
+    if (voiceNotePreviewUrl) URL.revokeObjectURL(voiceNotePreviewUrl);
+    setVoiceNoteFile(null);
+    setVoiceNotePreviewUrl(null);
   };
 
   if (!isOpen) return null;
@@ -316,9 +377,6 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         description: [
           description.trim(),
           gemstoneNotes ? `Gemstone Specs: ${gemstoneNotes.trim()}` : '',
-          companyName ? `Company/Brand: ${companyName.trim()}` : '',
-          clientTelegram ? `Telegram: ${clientTelegram.trim()}` : '',
-          clientAddress ? `Shipping/Studio Address: ${clientAddress.trim()}` : '',
         ]
           .filter(Boolean)
           .join('\n\n'),
@@ -333,17 +391,22 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
       };
 
       let requestBody: any = payload;
-      if (referencePhotos.length > 0) {
+      if (referencePhotos.length > 0 || voiceNoteFile) {
         const formData = new FormData();
         Object.entries(payload).forEach(([key, val]) => {
           if (val !== undefined && val !== null) {
             formData.append(key, String(val));
           }
         });
-        formData.append('reference_image', referencePhotos[0].file);
-        referencePhotos.forEach((p) => {
-          formData.append('reference_images', p.file);
-        });
+        if (referencePhotos.length > 0) {
+          formData.append('reference_image', referencePhotos[0].file);
+          referencePhotos.forEach((p) => {
+            formData.append('reference_images', p.file);
+          });
+        }
+        if (voiceNoteFile) {
+          formData.append('voice_note', voiceNoteFile);
+        }
         requestBody = formData;
       }
 
@@ -578,7 +641,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="font-semibold text-[#17243B] block mb-1">Ring Size</label>
                 <input
@@ -613,16 +676,6 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                   value={targetWeightGrams}
                   onChange={(e) => setTargetWeightGrams(e.target.value)}
                   placeholder="e.g. 14.50"
-                  className="w-full px-3.5 py-2 rounded-xl bg-[#FAF9F5] border border-[#E8D7B7] text-xs focus:outline-none focus:border-[#C9A227]"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-[#17243B] block mb-1">Needed By Date</label>
-                <input
-                  type="date"
-                  value={neededByDate}
-                  onChange={(e) => setNeededByDate(e.target.value)}
                   className="w-full px-3.5 py-2 rounded-xl bg-[#FAF9F5] border border-[#E8D7B7] text-xs focus:outline-none focus:border-[#C9A227]"
                 />
               </div>
@@ -742,6 +795,75 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+
+            {/* Voice Note / Audio Recording for Modeller */}
+            <div className="pt-2 border-t border-[#E8D7B7]/60 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-[#17243B] flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5 text-[#C9A227]" />
+                  Voice Brief / Audio Recording (Optional)
+                </label>
+                <span className="text-[11px] text-slate-500">
+                  Record live or upload audio instructions
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {!isRecordingVoice ? (
+                  <button
+                    type="button"
+                    onClick={handleStartVoiceRecording}
+                    className="px-3.5 py-2 rounded-xl bg-[#12204D] hover:bg-[#1a2e6d] text-[#F5E7A3] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Mic className="w-3.5 h-3.5" />
+                    <span>Record Voice</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleStopVoiceRecording}
+                    className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer animate-pulse"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span>Stop Recording</span>
+                  </button>
+                )}
+
+                <label className="px-3.5 py-2 rounded-xl bg-[#FAF9F5] hover:bg-[#F5EFE0] border border-[#D8C59B] text-[#17243B] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors">
+                  <Upload className="w-3.5 h-3.5 text-[#B88732]" />
+                  <span>Upload Recording</span>
+                  <input
+                    type="file"
+                    accept="audio/*"
+                    onChange={(e) => {
+                      handleUploadVoiceFile(e.target.files);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+
+                {voiceNoteFile && (
+                  <span className="text-[11px] font-mono text-emerald-700 font-semibold truncate max-w-[220px]">
+                    {voiceNoteFile.name}
+                  </span>
+                )}
+              </div>
+
+              {voiceNotePreviewUrl && (
+                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-[#FAF9F5] border border-[#E8D7B7]">
+                  <audio controls src={voiceNotePreviewUrl} className="w-full h-8" />
+                  <button
+                    type="button"
+                    onClick={handleRemoveVoiceNote}
+                    title="Remove recording"
+                    className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               )}
             </div>

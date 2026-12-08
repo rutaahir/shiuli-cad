@@ -59,7 +59,7 @@ const toUSD = (val: number | string | null | undefined): number => {
   if (val == null || val === '') return 0;
   const num = Number(val);
   if (isNaN(num)) return 0;
-  return num > 500 ? num / 86.85 : num;
+  return num;
 };
 
 const formatUSD = (val: number | string | null | undefined): string => {
@@ -71,8 +71,8 @@ const formatDualAdmin = (val: number | string | null | undefined): string => {
   if (val == null || val === '') return '';
   const num = Number(val);
   if (isNaN(num)) return String(val);
-  const usd = num > 500 ? num / 86.85 : num;
-  const inr = num > 500 ? Math.round(num) : Math.round(num * 86.85);
+  const usd = num;
+  const inr = Math.round(num * 86.85);
   return `$${usd.toFixed(2)} USD (≈ ₹${inr.toLocaleString('en-IN')})`;
 };
 
@@ -434,7 +434,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
       needed_by_date: req.needed_by_date,
       agreed_price: (() => {
         const rawP = Number(req.agreed_price || req.estimated_price_shown || 0);
-        return rawP > 500 ? (rawP / 86.85).toFixed(2) : (rawP > 0 ? rawP.toFixed(2) : '250.00');
+        return rawP > 0 ? rawP.toFixed(2) : '250.00';
       })(),
       admin_call_notes: req.admin_call_notes,
     });

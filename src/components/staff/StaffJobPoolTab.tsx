@@ -340,87 +340,38 @@ export const StaffJobPoolTab: React.FC<StaffJobPoolTabProps> = ({
             </div>
 
             {/* Scrollable Content Body */}
-            <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-6">
-              {/* Modeller Payout Banner */}
-              <div className="p-5 rounded-2xl bg-gradient-to-r from-[#0C1638] via-[#101F4E] to-[#0C1638] border border-[#D4AF37]/60 flex items-center justify-between shadow-xl relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-[#D4AF37]/5 rounded-full blur-2xl pointer-events-none" />
-                <div className="space-y-1 z-10">
-                  <span className="text-[11px] font-mono uppercase font-bold text-[#F5E7A3] flex items-center gap-1.5 tracking-wider">
-                    <Sparkles className="w-4 h-4 text-[#D4AF37]" /> Modeller Commission Payout
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+              {/* Compact Payout & Delivery Date Row */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="px-3 py-2 rounded-xl bg-[#0C1638] border border-[#D4AF37]/50 flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono uppercase font-bold text-[#F5E7A3] flex items-center gap-1">
+                    <Sparkles className="w-3 h-3 text-[#D4AF37]" /> Payout
                   </span>
-                  <p className="text-xs text-slate-300 font-sans">
-                    Guaranteed net earnings credited upon final watertight CAD approval
-                  </p>
-                </div>
-                <div className="text-right z-10 shrink-0 ml-4">
-                  <span className="text-3xl font-mono font-extrabold text-[#F5E7A3] tracking-tight block">
-                    {selectedJobDrawer.agreedPayout > 0 ? `$${(selectedJobDrawer.agreedPayout > 500 ? selectedJobDrawer.agreedPayout / 86.85 : selectedJobDrawer.agreedPayout).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '$—'}
-                  </span>
-                  <span className="text-[10px] font-mono text-emerald-400 font-bold uppercase tracking-wider">
-                    ● 100% Guaranteed Payout
-                  </span>
-                </div>
-              </div>
-
-              {/* Target Production SLA & Delivery Deadline Schedule */}
-              <div className="p-4 rounded-2xl bg-[#091333] border border-[#D4AF37]/40 space-y-3 shadow-lg">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono uppercase font-bold text-[#F5E7A3] flex items-center gap-1.5 tracking-wide">
-                    <Clock className="w-4 h-4 text-[#D4AF37]" /> Target SLA &amp; Completion Schedule
-                  </span>
-                  <span className="px-3 py-1 rounded-full bg-amber-400/15 text-[#F5E7A3] border border-[#D4AF37]/40 text-[10px] font-mono font-bold shadow-2xs">
-                    ⏱ {selectedJobDrawer.deadlineHours || 48} Hours SLA
+                  <span className="text-base font-mono font-extrabold text-[#F5E7A3] tracking-tight shrink-0">
+                    {selectedJobDrawer.agreedPayout > 0 ? `$${selectedJobDrawer.agreedPayout.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '$—'}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="p-3.5 rounded-xl bg-[#060D24] border border-white/10 space-y-1">
-                    <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">
-                      Target Due Date &amp; Time
-                    </span>
-                    <p className="text-xs font-mono font-bold text-[#FAF8F3]">
-                      {selectedJobDrawer.dueAt
-                        ? new Date(selectedJobDrawer.dueAt).toLocaleString('en-US', {
-                            weekday: 'short',
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : selectedJobDrawer.neededByDate
-                        ? new Date(selectedJobDrawer.neededByDate + 'T00:00:00').toLocaleDateString('en-US', {
-                            weekday: 'short',
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })
-                        : `Within ${selectedJobDrawer.deadlineHours || 48}h of accepting`}
-                    </p>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-[#060D24] border border-white/10 space-y-1">
-                    <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">
-                      Turnaround Schedule
-                    </span>
-                    <p className="text-xs font-mono font-bold text-emerald-400 capitalize">
-                      {selectedJobDrawer.rawDetails?.timeline
-                        ? selectedJobDrawer.rawDetails.timeline === 'standard'
-                          ? 'Standard Delivery (2–3 Days)'
-                          : selectedJobDrawer.rawDetails.timeline === 'express'
-                          ? 'Express Priority (24–48 Hours)'
-                          : selectedJobDrawer.rawDetails.timeline === 'urgent'
-                          ? 'Urgent Priority (24 Hours)'
-                          : selectedJobDrawer.rawDetails.timeline
-                        : `${Math.round((selectedJobDrawer.deadlineHours || 48) / 24)} Days Delivery`}
-                    </p>
-                  </div>
+                <div className="px-3 py-2 rounded-xl bg-[#091333] border border-[#D4AF37]/40 flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono uppercase font-bold text-[#F5E7A3] flex items-center gap-1 shrink-0">
+                    <Clock className="w-3 h-3 text-[#D4AF37]" /> Delivery
+                  </span>
+                  <span className="text-xs font-mono font-bold text-[#FAF8F3] truncate">
+                    {selectedJobDrawer.dueAt
+                      ? new Date(selectedJobDrawer.dueAt).toLocaleString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : selectedJobDrawer.neededByDate
+                      ? new Date(selectedJobDrawer.neededByDate + 'T00:00:00').toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                        })
+                      : `${selectedJobDrawer.deadlineHours || 48}h SLA`}
+                  </span>
                 </div>
-
-                <p className="text-[11px] text-[#C9C2A6] font-mono flex items-center gap-1.5 pt-0.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping shrink-0" />
-                  Realtime countdown begins immediately upon securing this commission.
-                </p>
               </div>
 
               {/* Customer's Original CAD File Box (For File Editing Jobs) */}
@@ -560,171 +511,120 @@ export const StaffJobPoolTab: React.FC<StaffJobPoolTabProps> = ({
                 )}
               </div>
 
-              {/* Full Technical Specifications Grid */}
-              <div className="space-y-3">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-[#D4AF37] font-bold">
-                  Core Jewellery Parameters
+              {/* Customer Brief & Instructions (Directly Below Photo, Larger Font) */}
+              <div className="space-y-2">
+                <span className="text-xs font-mono uppercase tracking-wider text-[#D4AF37] font-bold flex items-center gap-1.5">
+                  <FileText className="w-4 h-4" />
+                  Customer Design Details
                 </span>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-1">
-                    <span className="text-[10px] font-mono text-[#C9C2A6] uppercase tracking-wider">Category</span>
+                <div className="p-4 rounded-2xl bg-[#0B1536] border border-[#D4AF37]/30 text-sm sm:text-base font-medium text-[#FAF8F3] leading-relaxed space-y-2.5">
+                  <p className="whitespace-pre-line">{sanitizeOrderBriefForStaff(selectedJobDrawer.description)}</p>
+                  {selectedJobDrawer.rawDetails?.special_instructions && (
+                    <div className="pt-2.5 border-t border-white/10 text-amber-200 text-sm whitespace-pre-line">
+                      <strong className="text-[#F5E7A3]">Special Note:</strong> {sanitizeOrderBriefForStaff(selectedJobDrawer.rawDetails.special_instructions)}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Voice Note Audio Brief (if attached) */}
+              {!selectedJobDrawer.isFileEdit && selectedJobDrawer.voiceNoteUrl && (
+                <div className="p-3.5 rounded-xl bg-[#0B1536] border border-[#D4AF37]/30 space-y-1.5">
+                  <span className="text-[11px] font-mono text-[#F5E7A3] flex items-center gap-1.5 font-bold uppercase">
+                    <Volume2 className="w-4 h-4 text-[#D4AF37]" /> Voice Instructions
+                  </span>
+                  <audio controls src={selectedJobDrawer.voiceNoteUrl} className="w-full h-8" />
+                </div>
+              )}
+
+              {/* Essential Manufacturing Specs */}
+              <div className="space-y-2.5">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-[#D4AF37] font-bold">
+                  Product Specifications
+                </span>
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="p-3 rounded-xl bg-[#0B1536] border border-white/10 space-y-0.5">
+                    <span className="text-[10px] font-mono text-[#C9C2A6] uppercase">Category</span>
                     <p className="font-bold text-[#FAF8F3] text-sm">{selectedJobDrawer.category}</p>
                   </div>
-                  
-                  <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-1">
-                    <span className="text-[10px] font-mono text-[#C9C2A6] uppercase tracking-wider">Metal Alloy</span>
+
+                  <div className="p-3 rounded-xl bg-[#0B1536] border border-white/10 space-y-0.5">
+                    <span className="text-[10px] font-mono text-[#C9C2A6] uppercase">Metal Alloy</span>
                     <p className="font-bold text-[#FAF8F3] text-sm">
-                      {selectedJobDrawer.metalPreference || selectedJobDrawer.rawDetails?.metal_alloy_name || selectedJobDrawer.specsSummary?.weightEst || '18K Standard / As per Brief'}
+                      {selectedJobDrawer.metalPreference || selectedJobDrawer.rawDetails?.metal_alloy_name || selectedJobDrawer.specsSummary?.weightEst || 'As per Brief'}
                     </p>
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-1">
-                    <span className="text-[10px] font-mono text-[#C9C2A6] uppercase tracking-wider">Target Weight</span>
+                  <div className="p-3 rounded-xl bg-[#0B1536] border border-white/10 space-y-0.5">
+                    <span className="text-[10px] font-mono text-[#C9C2A6] uppercase">Target Weight</span>
                     <p className="font-bold text-[#FAF8F3] text-sm">
-                      {selectedJobDrawer.rawDetails?.target_weight_grams 
-                        ? `${selectedJobDrawer.rawDetails.target_weight_grams} grams` 
-                        : (selectedJobDrawer.specsSummary?.weightEst || 'Standard CAD Casting')}
+                      {selectedJobDrawer.rawDetails?.target_weight_grams
+                        ? `${selectedJobDrawer.rawDetails.target_weight_grams} g`
+                        : (selectedJobDrawer.specsSummary?.weightEst || 'As per Brief')}
                     </p>
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-1">
-                    <span className="text-[10px] font-mono text-[#C9C2A6] uppercase tracking-wider">Ring Sizing</span>
+                  <div className="p-3 rounded-xl bg-[#0B1536] border border-white/10 space-y-0.5">
+                    <span className="text-[10px] font-mono text-[#C9C2A6] uppercase">Ring / Size</span>
                     <p className="font-bold text-[#FAF8F3] text-sm">
-                      {selectedJobDrawer.rawDetails?.ring_size 
+                      {selectedJobDrawer.rawDetails?.ring_size
                         ? `Size ${selectedJobDrawer.rawDetails.ring_size} (${selectedJobDrawer.rawDetails.ring_size_standard || 'US'})`
-                        : (selectedJobDrawer.specsSummary?.ringSize || 'Standard Sizing')}
+                        : (selectedJobDrawer.specsSummary?.ringSize || 'Standard')}
                     </p>
                   </div>
-
-                  {selectedJobDrawer.rawDetails?.aesthetic_style_name && (
-                    <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-1">
-                      <span className="text-[10px] font-mono text-[#C9C2A6] uppercase tracking-wider">Aesthetic Style</span>
-                      <p className="font-bold text-[#FAF8F3] text-sm">{selectedJobDrawer.rawDetails.aesthetic_style_name}</p>
-                    </div>
-                  )}
-
-                  <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-1">
-                    <span className="text-[10px] font-mono text-[#C9C2A6] uppercase tracking-wider">Complexity Tier</span>
-                    <p className="font-bold text-[#F5E7A3] text-sm">{selectedJobDrawer.rawDetails?.budget_range || 'Atelier Bespoke Tier'}</p>
-                  </div>
-
-                  {(selectedJobDrawer.dueAt || selectedJobDrawer.rawDetails?.needed_by_date || selectedJobDrawer.neededByDate) && (
-                    <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-1 col-span-2">
-                      <span className="text-[10px] font-mono text-[#C9C2A6] uppercase tracking-wider">Delivery Target Date</span>
-                      <p className="font-bold text-[#F5E7A3] text-sm">
-                        {selectedJobDrawer.dueAt
-                          ? new Date(selectedJobDrawer.dueAt).toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })
-                          : new Date((selectedJobDrawer.neededByDate || selectedJobDrawer.rawDetails?.needed_by_date) + 'T00:00:00').toLocaleDateString('en-US', { dateStyle: 'full' })}
-                      </p>
-                    </div>
-                  )}
                 </div>
               </div>
 
-              {/* Gemstones & Stone Configurations */}
-              <div className="space-y-2">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-[#D4AF37] font-bold flex items-center gap-1.5">
-                  <Gem className="w-3.5 h-3.5" />
-                  Gemstones &amp; Diamond Setting Plan
-                </span>
-                {selectedJobDrawer.rawDetails?.is_metal_only ? (
-                  <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 text-xs text-[#C9C2A6]">
-                    Metal Only piece — No stone seats or prongs required.
-                  </div>
-                ) : selectedJobDrawer.rawDetails?.stones && selectedJobDrawer.rawDetails.stones.length > 0 ? (
-                  <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-2 text-xs">
-                    {selectedJobDrawer.rawDetails.stones.map((st: any, idx: number) => (
-                      <div key={idx} className="flex items-center justify-between border-b border-white/5 pb-2 last:border-0 last:pb-0 gap-2">
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-[#FAF8F3]">{st.stone_type || 'Diamond'} ({st.shape || 'Standard'})</span>
-                            {st.is_center_stone && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 font-mono text-[9px] font-bold uppercase">
-                                Center Stone
-                              </span>
-                            )}
-                          </div>
-                          {[st.clarity, st.color].filter(Boolean).length > 0 && (
-                            <div className="text-[10px] font-mono text-[#C9C2A6] mt-0.5">
-                              Grade: {[st.clarity, st.color].filter(Boolean).join(' • ')}
-                            </div>
-                          )}
-                        </div>
-                        <div className="text-right font-mono text-xs">
-                          <span className="text-[#F5E7A3] font-bold block">
-                            {st.quantity || st.count || 1}x {st.size_value ? `(${st.size_value} ${st.size_unit || 'ct'})` : ''}
-                          </span>
-                          <span className="text-[#C9C2A6] text-[10px]">{st.setting_style || 'Prong'}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : selectedJobDrawer.rawDetails?.gemstones && selectedJobDrawer.rawDetails.gemstones.length > 0 ? (
-                  <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-2 text-xs">
-                    {selectedJobDrawer.rawDetails.gemstones.map((gem: any, idx: number) => (
-                      <div key={idx} className="flex justify-between border-b border-white/5 pb-1.5 last:border-0 last:pb-0">
-                        <span className="font-medium text-[#FAF8F3]">{gem.gemstone_type || 'Gemstone'} ({gem.shape || 'Standard'})</span>
-                        <span className="font-mono text-[#F5E7A3]">
-                          {gem.quantity ? `${gem.quantity} stones` : ''} {gem.carat_weight ? `• ${gem.carat_weight} ct` : ''}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 text-xs text-[#C9C2A6]">
-                    {selectedJobDrawer.rawDetails?.gemstone_preference_open ? 'Let Designer Decide optimal stone layout' : 'Plain metal piece — No gemstones specified.'}
-                  </div>
-                )}
-              </div>
-
-              {/* Dynamic Atelier Selections */}
-              {selectedJobDrawer.rawDetails?.selections && selectedJobDrawer.rawDetails.selections.length > 0 && (
+              {/* Gemstones (only if specified) */}
+              {((selectedJobDrawer.rawDetails?.stones && selectedJobDrawer.rawDetails.stones.length > 0) ||
+                (selectedJobDrawer.rawDetails?.gemstones && selectedJobDrawer.rawDetails.gemstones.length > 0)) && (
                 <div className="space-y-2">
                   <span className="text-[11px] font-mono uppercase tracking-wider text-[#D4AF37] font-bold flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5" />
-                    Atelier Component Selections
+                    <Gem className="w-3.5 h-3.5" />
+                    Gemstones &amp; Diamond Specs
                   </span>
-                  <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-2 text-xs">
-                    {selectedJobDrawer.rawDetails.selections.map((sel: any, idx: number) => (
-                      <div key={idx} className="flex justify-between items-center border-b border-white/5 pb-1.5 last:border-0 last:pb-0">
-                        <span className="text-[#C9C2A6]">{sel.group_label || 'Configuration'}:</span>
-                        <span className="font-bold text-[#FAF8F3] flex items-center gap-1.5">
-                          {sel.swatch_color && (
-                            <span className="w-2.5 h-2.5 rounded-full border border-white/30 shrink-0" style={{ backgroundColor: sel.swatch_color }} />
-                          )}
-                          {sel.value_label || sel.other_text || 'Standard'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Brand Logo Hallmark Stamping */}
-              {selectedJobDrawer.rawDetails?.has_logo && (
-                <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-1 text-xs">
-                  <span className="text-[10px] font-mono text-emerald-400 uppercase font-bold flex items-center gap-1">
-                    ✓ Custom Brand Hallmark Stamping Required
-                  </span>
-                  {selectedJobDrawer.rawDetails.logo_file ? (
-                    <a
-                      href={selectedJobDrawer.rawDetails.logo_file}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[#D4AF37] hover:underline text-[11px] font-mono flex items-center gap-1 mt-1 font-bold"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Download Hallmark Vector File
-                    </a>
+                  {selectedJobDrawer.rawDetails?.stones && selectedJobDrawer.rawDetails.stones.length > 0 ? (
+                    <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-2 text-xs">
+                      {selectedJobDrawer.rawDetails.stones.map((st: any, idx: number) => (
+                        <div key={idx} className="flex items-center justify-between border-b border-white/5 pb-2 last:border-0 last:pb-0 gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-[#FAF8F3]">{st.stone_type || 'Diamond'} ({st.shape || 'Standard'})</span>
+                              {st.is_center_stone && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 font-mono text-[9px] font-bold uppercase">
+                                  Center Stone
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-right font-mono text-xs">
+                            <span className="text-[#F5E7A3] font-bold block">
+                              {st.quantity || st.count || 1}x {st.size_value ? `(${st.size_value} ${st.size_unit || 'ct'})` : ''}
+                            </span>
+                            <span className="text-[#C9C2A6] text-[10px]">{st.setting_style || 'Prong'}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   ) : (
-                    <p className="text-[10px] text-[#C9C2A6]">Hallmark vector file provided with order.</p>
+                    <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-2 text-xs">
+                      {selectedJobDrawer.rawDetails.gemstones.map((gem: any, idx: number) => (
+                        <div key={idx} className="flex justify-between border-b border-white/5 pb-1.5 last:border-0 last:pb-0">
+                          <span className="font-medium text-[#FAF8F3]">{gem.gemstone_type || 'Gemstone'} ({gem.shape || 'Standard'})</span>
+                          <span className="font-mono text-[#F5E7A3]">
+                            {gem.quantity ? `${gem.quantity} stones` : ''} {gem.carat_weight ? `• ${gem.carat_weight} ct` : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
               )}
 
-              {/* Custom Engraving Details */}
+              {/* Custom Engraving (only if specified) */}
               {selectedJobDrawer.rawDetails?.engraving_text && (
                 <div className="p-3.5 rounded-xl bg-[#0B1536] border border-white/10 space-y-1 text-xs">
-                  <span className="text-[10px] font-mono text-[#D4AF37] uppercase font-bold">Custom Laser Engraving</span>
+                  <span className="text-[10px] font-mono text-[#D4AF37] uppercase font-bold">Custom Engraving</span>
                   <p className="font-serif italic text-[#F5E7A3] text-sm">
                     "{selectedJobDrawer.rawDetails.engraving_text}"
                   </p>
@@ -735,22 +635,6 @@ export const StaffJobPoolTab: React.FC<StaffJobPoolTabProps> = ({
                   </div>
                 </div>
               )}
-
-              {/* Client Brief & Instructions */}
-              <div className="space-y-2">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-[#D4AF37] font-bold flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5" />
-                  Artisan Brief &amp; Special Instructions
-                </span>
-                <div className="p-4 rounded-xl bg-[#0B1536] border border-white/10 text-xs text-[#FAF8F3] leading-relaxed space-y-2">
-                  <p className="whitespace-pre-line">{sanitizeOrderBriefForStaff(selectedJobDrawer.description)}</p>
-                  {selectedJobDrawer.rawDetails?.special_instructions && (
-                    <div className="pt-2 border-t border-white/10 text-amber-300/90 whitespace-pre-line">
-                      <strong className="text-amber-200">Special Note:</strong> {sanitizeOrderBriefForStaff(selectedJobDrawer.rawDetails.special_instructions)}
-                    </div>
-                  )}
-                </div>
-              </div>
             </div>
 
             {/* Fixed / Sticky Action Footer */}

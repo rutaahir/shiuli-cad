@@ -119,13 +119,8 @@ export const formatNegotiationPrice = (price: number | string | null | undefined
   let usdNum: number;
   let inrNum: number;
 
-  if (num > 500) {
-    inrNum = Math.round(num);
-    usdNum = Number((num / USD_TO_INR_RATE).toFixed(2));
-  } else {
-    usdNum = Number(num.toFixed(2));
-    inrNum = Math.round(num * USD_TO_INR_RATE);
-  }
+  usdNum = Number(num.toFixed(2));
+  inrNum = Math.round(num * USD_TO_INR_RATE);
 
   const usdStr = `$${usdNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
   const inrStr = `₹${inrNum.toLocaleString('en-IN')}`;
@@ -662,8 +657,8 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
               sender: senderType,
               sender_name: m.sender_name || (senderType === 'admin' ? 'Senior CAD Engineer' : 'You'),
               message: m.message,
-              offered_price: pInr,
-              price_offer: pInr,
+              offered_price: pUsd,
+              price_offer: pUsd,
               offered_price_usd: pUsd,
               offered_price_inr: pInr,
               currency: msgCur,
@@ -1047,7 +1042,7 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
         await api.negotiateFileEditRequest(reqId, {
           price: priceStr ? parseFloat(priceStr) : undefined,
           message: message || '',
-          currency: 'INR',
+          currency: 'USD',
         });
       } else {
         await api.request(`/custom-requests/${reqId}/negotiate/`, {
@@ -3363,7 +3358,7 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
                                                       </div>
                                                       {counterPriceInput[req.id] && !isNaN(parseFloat(counterPriceInput[req.id])) && parseFloat(counterPriceInput[req.id]) > 0 && (
                                                         <span className="text-[10px] font-mono text-[#5A6679] block mt-1">
-                                                          ≈ ${(parseFloat(counterPriceInput[req.id]) / 86.85).toFixed(2)} USD (1 USD = ₹86.85)
+                                                          ≈ ₹{Math.round(parseFloat(counterPriceInput[req.id]) * 86.85).toLocaleString('en-IN')} INR (1 USD = ₹86.85)
                                                         </span>
                                                       )}
                                                     </div>

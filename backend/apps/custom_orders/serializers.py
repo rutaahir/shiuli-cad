@@ -150,18 +150,12 @@ class NegotiationMessageSerializer(serializers.ModelSerializer):
     def get_offered_price_usd(self, obj):
         if obj.offered_price is None:
             return None
-        val = float(obj.offered_price)
-        if val > 500:
-            return round(val / 86.85, 2)
-        return round(val, 2)
+        return round(float(obj.offered_price), 2)
 
     def get_offered_price_inr(self, obj):
         if obj.offered_price is None:
             return None
-        val = float(obj.offered_price)
-        if val > 500:
-            return int(round(val))
-        return int(round(val * 86.85))
+        return int(round(float(obj.offered_price) * 86.85))
 
 
 from apps.payments.serializers import OrderPaymentStageSerializer
@@ -383,8 +377,6 @@ class CustomRequestSerializer(serializers.ModelSerializer):
         if val is None:
             return None, None
         f_val = float(val)
-        if f_val > 500:
-            return round(f_val / 86.85, 2), int(round(f_val))
         return round(f_val, 2), int(round(f_val * 86.85))
 
     def get_agreed_price_usd(self, obj):
@@ -814,8 +806,6 @@ class OrderCustomRequestSummarySerializer(serializers.ModelSerializer):
         if val is None:
             return None, None
         f_val = float(val)
-        if f_val > 500:
-            return round(f_val / 86.85, 2), int(round(f_val))
         return round(f_val, 2), int(round(f_val * 86.85))
 
     def get_agreed_price_usd(self, obj):
@@ -926,8 +916,6 @@ class StaffCustomRequestSerializer(serializers.ModelSerializer):
         if val is None:
             return None, None
         f_val = float(val)
-        if f_val > 500:
-            return round(f_val / 86.85, 2), int(round(f_val))
         return round(f_val, 2), int(round(f_val * 86.85))
 
     def get_agreed_price_usd(self, obj):
