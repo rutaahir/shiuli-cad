@@ -168,6 +168,65 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
             raise NotAuthenticated("Authentication required: you must be logged in to place a custom design order.")
         serializer.save(client=user, status=CustomRequest.Status.NEW)
 
+    def _is_editable_by_client(self, custom_req):
+        has_active_order = (
+            hasattr(custom_req, 'order')
+            and custom_req.order is not None
+            and not getattr(custom_req.order, 'is_deleted', False)
+        )
+        if has_active_order:
+            return False
+        return custom_req.status in [
+            CustomRequest.Status.NEW,
+            CustomRequest.Status.QUOTED,
+            CustomRequest.Status.NEGOTIATING,
+        ]
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        user = request.user
+        is_admin = (
+            getattr(user, 'role', None) in ['admin', 'staff']
+            or getattr(user, 'is_staff', False)
+            or getattr(user, 'is_superuser', False)
+        )
+
+        if not is_admin:
+            if not self._is_editable_by_client(instance):
+                return Response(
+                    {
+                        "error": "Order locked: you cannot edit this custom order after it has been accepted/converted or the negotiation price has been finalized."
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            # Prevent clients from mutating admin-controlled or status fields
+            protected_fields = {
+                'status',
+                'agreed_price',
+                'agreed_at',
+                'admin_commission_percentage',
+                'advance_payment_percentage',
+                'admin_call_notes',
+                'client',
+            }
+            mutable_data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+            for field in protected_fields:
+                if field in mutable_data:
+                    mutable_data.pop(field, None)
+            serializer = self.get_serializer(instance, data=mutable_data, partial=partial)
+        else:
+            serializer = self.get_serializer(instance, data=request.data, partial=partial)
+
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return Response(serializer.data)
+
+    def partial_update(self, request, *args, **kwargs):
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
+
     @action(detail=False, methods=['post'], permission_classes=[permissions.AllowAny], url_path='upload-sketch')
     def upload_sketch(self, request):
         file_obj = request.FILES.get('image') or request.FILES.get('sketch') or request.FILES.get('file')

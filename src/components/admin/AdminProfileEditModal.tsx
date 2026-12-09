@@ -52,7 +52,7 @@ export const AdminProfileEditModal: React.FC<AdminProfileEditModalProps> = ({
   const [firstName, setFirstName] = useState(initialFirstName);
   const [lastName, setLastName] = useState(initialLastName);
   const [title, setTitle] = useState(storedTitle || 'Head CAD Engineer');
-  const [phoneNumber, setPhoneNumber] = useState(user?.phone_number || '+91 98765 00000');
+  const [phoneNumber, setPhoneNumber] = useState(user?.phone_number || '+91 95747 87098');
   const [profilePhoto, setProfilePhoto] = useState<string | null>(user?.profile_photo || null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(user?.profile_photo || null);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -72,7 +72,7 @@ export const AdminProfileEditModal: React.FC<AdminProfileEditModalProps> = ({
       setFirstName(fName);
       setLastName(lName);
       setTitle(sTitle || 'Head CAD Engineer');
-      setPhoneNumber(user?.phone_number || '+91 98765 00000');
+      setPhoneNumber(user?.phone_number || '+91 95747 87098');
       setProfilePhoto(user?.profile_photo || null);
       setPhotoPreview(user?.profile_photo || null);
       setPhotoFile(null);

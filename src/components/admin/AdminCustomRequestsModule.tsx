@@ -381,24 +381,20 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
     }
   }, [activeReq?.id, activeReq?.admin_call_notes, activeReq?.advance_payment_percentage, activeReq?.effective_advance_percentage, defaultAdvancePct]);
 
-  const handleSaveAdminNotes = async () => {
-    if (!activeReq) return;
+  const persistAdminNotes = async (reqId: number, notesText: string) => {
     setIsSavingNotes(true);
     setNotesSaveStatus(null);
     try {
-      // 1. Save to Django backend API
       try {
-        await api.updateCustomRequestAdminNotes(activeReq.id, adminNotesDraft);
+        await api.updateCustomRequestAdminNotes(reqId, notesText);
       } catch (apiErr) {
         console.warn('Backend custom request notes save notice:', apiErr);
       }
 
-      // 2. Save to appStore local persistence
-      appStore.updateCustomRequestNotes(activeReq.id, adminNotesDraft);
+      appStore.updateCustomRequestNotes(reqId, notesText);
 
-      // 3. Update local state
       setRequests((prev) =>
-        prev.map((r) => (r.id === activeReq.id ? { ...r, admin_call_notes: adminNotesDraft } : r))
+        prev.map((r) => (r.id === reqId ? { ...r, admin_call_notes: notesText } : r))
       );
 
       setNotesSaveStatus('Saved to database');
@@ -409,6 +405,11 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
     } finally {
       setIsSavingNotes(false);
     }
+  };
+
+  const handleSaveAdminNotes = async () => {
+    if (!activeReq) return;
+    await persistAdminNotes(activeReq.id, adminNotesDraft);
   };
 
   const handlePlaceOrderForRequest = (req: CustomRequestItem) => {
@@ -502,16 +503,18 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
     }
   };
 
-  const handleAddChannelNote = (channel: 'telegram' | 'whatsapp') => {
-    if (!quickChannelNote.trim()) return;
+  const handleAddChannelNote = async (channel: 'telegram' | 'whatsapp') => {
+    if (!activeReq || !quickChannelNote.trim()) return;
     const now = new Date();
     const timeStr = `${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     const stamp = channel === 'telegram'
       ? `\n[✈️ Telegram Note (${timeStr})]: ${quickChannelNote.trim()}`
       : `\n[💬 WhatsApp Note (${timeStr})]: ${quickChannelNote.trim()}`;
 
-    setAdminNotesDraft((prev) => (prev ? prev.trim() + stamp : stamp.trimStart()));
+    const nextNotes = adminNotesDraft ? adminNotesDraft.trim() + stamp : stamp.trimStart();
+    setAdminNotesDraft(nextNotes);
     setQuickChannelNote('');
+    await persistAdminNotes(activeReq.id, nextNotes);
   };
 
   // Filtering requests

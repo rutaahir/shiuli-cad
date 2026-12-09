@@ -159,12 +159,31 @@ def standard_create_order(request):
                 if stage_obj and not order_obj:
                     order_obj = stage_obj.order
                 if order_obj:
+                    raw_charge = round(amount_paise / 100.0, 2)
+                    order_curr = getattr(order_obj, 'currency', 'USD') or 'USD'
+                    stored_amount = raw_charge
+                    details_note = ""
+                    if order_curr == 'USD' and str(currency).upper() == 'INR':
+                        if stage_obj:
+                            stored_amount = float(stage_obj.amount)
+                        elif payment_type == 'full':
+                            unpaid_stages = order_obj.payment_stages.exclude(status=OrderPaymentStage.Status.PAID)
+                            if unpaid_stages.exists():
+                                stored_amount = round(sum(float(s.amount) for s in unpaid_stages), 2)
+                            else:
+                                stored_amount = float(order_obj.total_price)
+                        else:
+                            rate = float(getattr(order_obj, 'exchange_rate', None) or USD_TO_INR_RATE)
+                            stored_amount = round(raw_charge / rate, 2)
+                        details_note = f"Razorpay INR ₹{raw_charge:,.2f}"
+
                     Payment.objects.create(
                         order=order_obj,
                         payment_stage=stage_obj,
                         payment_type=payment_type,
-                        amount=round(amount_paise / 100.0, 2),
+                        amount=stored_amount,
                         gateway_transaction_id=order_id,
+                        payment_details=details_note,
                         status=Payment.Status.PENDING
                     )
             except Exception:
@@ -575,6 +594,28 @@ def incoming_gateway_logs(request):
                 return round(f, 2)
             return round(f / USD_TO_INR_RATE, 2)
 
+        def _payment_to_usd_num(pay_obj, ord_ref, ord_total_usd):
+            raw_amt = float(pay_obj.amount or 0)
+            if raw_amt == 0:
+                return 0.0
+            ord_c = getattr(ord_ref, 'currency', None) if ord_ref else None
+            # Detect legacy Razorpay payments where INR amount (e.g. 556.00) was stored on a USD order (e.g. $6.00)
+            if ord_c == 'USD':
+                is_inr_recorded = (
+                    (ord_total_usd > 0 and raw_amt > ord_total_usd * 1.5)
+                    or ('Razorpay INR' in (pay_obj.payment_details or ''))
+                )
+                if not is_inr_recorded:
+                    return round(raw_amt, 2)
+                if pay_obj.payment_stage:
+                    return round(float(pay_obj.payment_stage.amount), 2)
+                rate = float(getattr(ord_ref, 'exchange_rate', None) or USD_TO_INR_RATE)
+                approx_usd = round(raw_amt / rate, 2)
+                if pay_obj.payment_type == Payment.PaymentType.FULL and ord_total_usd > 0:
+                    return ord_total_usd if approx_usd >= ord_total_usd * 0.9 else approx_usd
+                return approx_usd
+            return _to_usd_num(raw_amt, ord_ref)
+
         order_curr = getattr(order, 'currency', None) if order else None
         order_total_raw = float(order.total_price) if (order and order.total_price) else 0.0
         order_total_usd = _to_usd_num(order_total_raw, order)
@@ -592,7 +633,7 @@ def incoming_gateway_logs(request):
             if total_stages_count > 0:
                 order_paid_usd = sum(_to_usd_num(s.amount, order) for s in paid_stages)
             else:
-                order_paid_usd = sum(_to_usd_num(p.amount, order) for p in order_payments if p.status == Payment.Status.SUCCESS)
+                order_paid_usd = sum(_payment_to_usd_num(p, order, order_total_usd) for p in order_payments if p.status == Payment.Status.SUCCESS)
             order_paid_usd = round(min(order_total_usd, order_paid_usd) if order_total_usd > 0 else order_paid_usd, 2)
             is_order_fully_paid = bool(order and order.status == 'completed') or (order_paid_usd >= order_total_usd and order_total_usd > 0)
 
@@ -650,6 +691,7 @@ def incoming_gateway_logs(request):
             stg_pct = float(p.payment_stage.percentage) if p.payment_stage else (10.0 if p.payment_type == Payment.PaymentType.ADVANCE else None)
             stg_idx = (p.payment_stage.order_index + 1) if p.payment_stage else 1
 
+            p_usd_val = _payment_to_usd_num(p, order, order_total_usd)
             transactions_data.append({
                 'id': f"PAY-{p.id}",
                 'payment_id': p.id,
@@ -658,8 +700,8 @@ def incoming_gateway_logs(request):
                 'item_title': item_title,
                 'client': client_name,
                 'client_email': client_email,
-                'amount': _to_usd_str(p.amount, order_curr),
-                'amount_raw': _to_usd_num(p.amount, order),
+                'amount': _to_usd_str(p_usd_val, 'USD'),
+                'amount_raw': p_usd_val,
                 'payment_type': p.payment_type,
                 'type': stage_label,
                 'ref': p.gateway_transaction_id or f"pay_tx_{p.id}",

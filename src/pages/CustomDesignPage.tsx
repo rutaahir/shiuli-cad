@@ -248,7 +248,7 @@ export const CustomDesignPage: React.FC<CustomDesignPageProps> = ({
             return dateObj.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
           }
         }
-      } catch {}
+      } catch { }
     }
     const target = new Date();
     target.setDate(target.getDate() + deliveryDays);
@@ -320,7 +320,7 @@ export const CustomDesignPage: React.FC<CustomDesignPageProps> = ({
       setCameraStream(stream);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        videoRef.current.play().catch(() => {});
+        videoRef.current.play().catch(() => { });
       }
     } catch (err: any) {
       console.warn('Camera error:', err);
@@ -385,7 +385,7 @@ export const CustomDesignPage: React.FC<CustomDesignPageProps> = ({
     setCapturedPhotoBlob(null);
     if (videoRef.current && cameraStream) {
       videoRef.current.srcObject = cameraStream;
-      videoRef.current.play().catch(() => {});
+      videoRef.current.play().catch(() => { });
     }
   };
 
@@ -426,7 +426,7 @@ export const CustomDesignPage: React.FC<CustomDesignPageProps> = ({
   useEffect(() => {
     if (videoRef.current && cameraStream && !capturedPhotoUrl) {
       videoRef.current.srcObject = cameraStream;
-      videoRef.current.play().catch(() => {});
+      videoRef.current.play().catch(() => { });
     }
   }, [cameraStream, capturedPhotoUrl, showCameraModal]);
 
@@ -756,7 +756,7 @@ Please confirm feasibility and provide the production CAD quotation.`;
           origin: { y: 0.6 },
           colors: ['#D6AD62', '#17365D', '#E2CEAB', '#B88735'],
         });
-      } catch {}
+      } catch { }
     } catch (err: any) {
       setSubmitError(err?.message || 'Failed to place order. Please check your network connection.');
     } finally {
@@ -878,11 +878,10 @@ Please confirm feasibility and provide the production CAD quotation.`;
                     categoryInputRef.current?.focus();
                     setIsCategoryDropdownOpen(true);
                   }}
-                  className={`flex items-center gap-3 p-3 sm:p-3.5 rounded-2xl border-2 transition-all cursor-text bg-white ${
-                    isCategoryDropdownOpen
+                  className={`flex items-center gap-3 p-3 sm:p-3.5 rounded-2xl border-2 transition-all cursor-text bg-white ${isCategoryDropdownOpen
                       ? 'border-[#17345C] ring-4 ring-[#17345C]/10 shadow-md'
                       : 'border-[#E8D7B7] hover:border-[#D6AD62] shadow-2xs'
-                  }`}
+                    }`}
                 >
                   <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-[#FFF9F0] border border-[#E8D7B7] text-[#B88735]">
                     <Gem className="w-5 h-5" />
@@ -930,9 +929,8 @@ Please confirm feasibility and provide the production CAD quotation.`;
                       title="Select category"
                     >
                       <ChevronDown
-                        className={`w-5 h-5 text-[#B88735] transition-transform duration-200 ${
-                          isCategoryDropdownOpen ? 'rotate-180' : ''
-                        }`}
+                        className={`w-5 h-5 text-[#B88735] transition-transform duration-200 ${isCategoryDropdownOpen ? 'rotate-180' : ''
+                          }`}
                       />
                     </button>
                   </div>
@@ -965,11 +963,10 @@ Please confirm feasibility and provide the production CAD quotation.`;
                                   setSelectedCatalogItem(null);
                                   setIsCategoryDropdownOpen(false);
                                 }}
-                                className={`flex items-center gap-2 p-2 rounded-xl border text-left transition-all cursor-pointer ${
-                                  isSelected
+                                className={`flex items-center gap-2 p-2 rounded-xl border text-left transition-all cursor-pointer ${isSelected
                                     ? 'bg-[#17345C] text-white border-[#17345C] shadow-xs'
                                     : 'bg-white hover:bg-[#FFF9F0] border-[#E8D7B7] hover:border-[#D6AD62] text-[#17345C]'
-                                }`}
+                                  }`}
                               >
                                 {cat.image ? (
                                   <img
@@ -1048,11 +1045,10 @@ Please confirm feasibility and provide the production CAD quotation.`;
                           setSelectedCatalogItem(null);
                           setIsCategoryDropdownOpen(false);
                         }}
-                        className={`px-3 py-1 rounded-full text-xs font-medium transition-all shrink-0 cursor-pointer ${
-                          isSelected
+                        className={`px-3 py-1 rounded-full text-xs font-medium transition-all shrink-0 cursor-pointer ${isSelected
                             ? 'bg-[#17345C] text-white shadow-xs'
                             : 'bg-[#FFFDF9] border border-[#E8D7B7] text-[#17345C] hover:border-[#D6AD62] hover:bg-[#FFF9F0]'
-                        }`}
+                          }`}
                       >
                         {cat.name}
                       </button>
@@ -1117,11 +1113,10 @@ Please confirm feasibility and provide the production CAD quotation.`;
                         key={mat}
                         type="button"
                         onClick={() => handleMaterialChange(mat)}
-                        className={`py-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
-                          material === mat
+                        className={`py-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${material === mat
                             ? 'bg-[#17345C] text-white border-[#17345C] shadow-xs'
                             : 'bg-white text-[#17345C] border-[#E8D7B7] hover:border-[#D6AD62]'
-                        }`}
+                          }`}
                       >
                         {mat === 'Other' ? 'Other Alloy' : mat}
                       </button>
@@ -1136,11 +1131,10 @@ Please confirm feasibility and provide the production CAD quotation.`;
                           key={hue}
                           type="button"
                           onClick={() => setGoldColor(hue)}
-                          className={`flex-1 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
-                            goldColor === hue
+                          className={`flex-1 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${goldColor === hue
                               ? 'bg-[#D6AD62]/25 border-[#D6AD62] text-[#B88735] font-bold'
                               : 'bg-white/90 border-[#E8D7B7] text-[#475569] font-medium hover:border-[#D6AD62]'
-                          }`}
+                            }`}
                         >
                           {hue}
                         </button>
@@ -1177,18 +1171,17 @@ Please confirm feasibility and provide the production CAD quotation.`;
                     {(material === 'Silver'
                       ? ['925 Sterling', '999 Pure', 'Other']
                       : material === 'Platinum'
-                      ? ['950 Platinum', '900 Platinum', 'Other']
-                      : ['14K', '18K', '22K', '24K', 'Other']
+                        ? ['950 Platinum', '900 Platinum', 'Other']
+                        : ['14K', '18K', '22K', '24K', 'Other']
                     ).map((c) => (
                       <button
                         key={c}
                         type="button"
                         onClick={() => setCarat(c)}
-                        className={`py-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
-                          carat === c
+                        className={`py-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${carat === c
                             ? 'bg-[#17345C] text-white border-[#17345C] shadow-xs'
                             : 'bg-white text-[#17345C] border-[#E8D7B7] hover:border-[#D6AD62]'
-                        }`}
+                          }`}
                       >
                         {c === 'Other' ? 'Custom' : c}
                       </button>
@@ -1451,14 +1444,14 @@ Please confirm feasibility and provide the production CAD quotation.`;
                           const diffTime = picked.getTime() - today.getTime();
                           const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
                           setDeliveryDays(diffDays > 0 ? diffDays : 1);
-                        } catch {}
+                        } catch { }
                       }
                     }}
                     min={getLocalDateString()}
                     onClick={(e) => {
                       try {
                         (e.currentTarget as HTMLInputElement).showPicker();
-                      } catch {}
+                      } catch { }
                     }}
                     className="bg-transparent text-sm sm:text-base font-semibold text-[#17345C] focus:outline-hidden cursor-pointer tracking-wide [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-80 hover:[&::-webkit-calendar-picker-indicator]:opacity-100"
                   />
@@ -1479,11 +1472,10 @@ Please confirm feasibility and provide the production CAD quotation.`;
                         setDeliveryDays(preset.days);
                         setCustomDate(getDateAfterDays(preset.days));
                       }}
-                      className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer border ${
-                        isActive
+                      className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer border ${isActive
                           ? 'bg-[#17345C] text-white border-[#17345C] shadow-xs'
                           : 'bg-[#FFFDF9] text-[#17345C] border-[#E8D7B7] hover:border-[#D6AD62] hover:bg-[#FFF9F0]'
-                      }`}
+                        }`}
                     >
                       {preset.label}
                     </button>
@@ -1709,11 +1701,10 @@ Please confirm feasibility and provide the production CAD quotation.`;
                       key={cat}
                       type="button"
                       onClick={() => setCatalogCategoryFilter(cat)}
-                      className={`px-3 py-1 rounded-full whitespace-nowrap transition-colors cursor-pointer capitalize ${
-                        catalogCategoryFilter === cat
+                      className={`px-3 py-1 rounded-full whitespace-nowrap transition-colors cursor-pointer capitalize ${catalogCategoryFilter === cat
                           ? 'bg-[#17345C] text-white font-semibold'
                           : 'bg-[#FFF9F0] text-[#17345C] border border-[#E8D7B7] hover:border-[#D6AD62]'
-                      }`}
+                        }`}
                     >
                       {cat.replace('-', ' & ')}
                     </button>
@@ -1731,11 +1722,10 @@ Please confirm feasibility and provide the production CAD quotation.`;
                       setCustomDesignText(`Catalogue Reference: ${item.title}`);
                       setShowCatalogModal(false);
                     }}
-                    className={`p-2.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
-                      selectedCatalogItem?.id === item.id
+                    className={`p-2.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${selectedCatalogItem?.id === item.id
                         ? 'border-[#008080] bg-[#F2FAF9] shadow-sm'
                         : 'border-[#E8D7B7] hover:border-[#D6AD62] bg-[#FFFDF9]'
-                    }`}
+                      }`}
                   >
                     <div className="w-full h-24 rounded-xl bg-white p-1 mb-2 border border-[#E8D7B7]/40 flex items-center justify-center overflow-hidden">
                       {(item.image || item.primaryImage) ? (

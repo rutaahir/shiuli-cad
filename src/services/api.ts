@@ -274,10 +274,15 @@ class ApiClient {
 
     let headers = this.getHeaders(options.headers as Record<string, string>, isFormData);
 
+    const controller = typeof AbortController !== 'undefined' && !options.signal ? new AbortController() : null;
+    const timeoutMs = isFormData ? 45000 : 20000;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
     try {
       let response = await fetch(url, {
         ...options,
         headers,
+        signal: options.signal || controller?.signal,
       });
 
       if (
@@ -314,6 +319,14 @@ class ApiClient {
 
       return await this.handleResponse<T>(response);
     } catch (error: any) {
+      if (error?.name === 'AbortError') {
+        const timeoutErr: any = new Error(
+          'Request timed out. Please check that the backend server is running and try again.'
+        );
+        timeoutErr.status = 408;
+        timeoutErr.isTimeout = true;
+        throw timeoutErr;
+      }
       if (error instanceof TypeError && error.message.includes('fetch')) {
         if (isIdempotent && transientRetry < 2) {
           await new Promise((resolve) => setTimeout(resolve, 600 * (transientRetry + 1)));
@@ -327,6 +340,8 @@ class ApiClient {
         throw netErr;
       }
       throw error;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
   }
 
@@ -1166,6 +1181,13 @@ class ApiClient {
   // Custom Orders & Job Pool Endpoints
   async getCustomRequests() {
     return this.get<any[]>('/custom-requests/');
+  }
+
+  async updateClientCustomRequest(requestId: number | string, data: FormData | Record<string, any>) {
+    return this.request<any>(`/custom-requests/${requestId}/`, {
+      method: 'PATCH',
+      body: data instanceof FormData ? data : JSON.stringify(data),
+    });
   }
 
   async updateCustomRequestAdminNotes(requestId: number | string, notes: string) {

@@ -60,7 +60,8 @@ import {
   Wrench,
   Cloud,
   Menu,
-  Wallet
+  Wallet,
+  Pencil
 } from 'lucide-react';
 import { RevealOnScroll } from '../components/motion/RevealOnScroll';
 import { BrandLogo } from '../components/BrandLogo';
@@ -72,6 +73,7 @@ import { OrderOTPVerificationModal } from '../components/delivery/OrderOTPVerifi
 import { UserProfileModule } from '../components/profile/UserProfileModule';
 import { ClientWalletCreditTab } from '../components/client/ClientWalletCreditTab';
 import { RevisionRequestModal } from '../components/common/RevisionRequestModal';
+import { EditCustomOrderModal } from '../components/client/EditCustomOrderModal';
 
 const getAdvanceStageSplits = (reqItem: any, orderItem: any) => {
   const stages = orderItem?.payment_stages;
@@ -356,6 +358,12 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
   const [expandedSpecs, setExpandedSpecs] = useState<{ [key: number]: boolean }>({});
   const [selectedSketchUrl, setSelectedSketchUrl] = useState<string | null>(null);
   const [specsModalRequest, setSpecsModalRequest] = useState<any | null>(null);
+  const [editModalRequest, setEditModalRequest] = useState<any | null>(null);
+  const canEditCustomOrder = (req: any) => {
+    if (!req || req.is_file_edit) return false;
+    if (req.order && !req.order.is_deleted) return false;
+    return ['new', 'quoted', 'negotiating'].includes(String(req.status || '').toLowerCase());
+  };
   const [previewLightboxOrder, setPreviewLightboxOrder] = useState<any | null>(null);
   const [lightboxZoom, setLightboxZoom] = useState<number>(1);
 
@@ -2303,6 +2311,21 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
                                         <Sliders className="w-3.5 h-3.5 text-[#070D22]" />
                                         <span>View All My Selections &amp; Form Entries</span>
                                       </button>
+                                      {canEditCustomOrder(req) ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditModalRequest(req)}
+                                          className="px-3.5 py-1.5 rounded-xl bg-white border border-[#D4AF37] text-[#0B1330] hover:bg-[#FFF9EE] font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                                        >
+                                          <Pencil className="w-3.5 h-3.5 text-[#B88732]" />
+                                          <span>Edit Order &amp; Info</span>
+                                        </button>
+                                      ) : (
+                                        <span className="px-3 py-1 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 font-mono font-bold text-[11px] flex items-center gap-1.5">
+                                          <Lock className="w-3 h-3 text-slate-500" />
+                                          <span>Order Locked (Price Finalized)</span>
+                                        </span>
+                                      )}
                                     </div>
 
                                     {/* Quick Specs Chips */}
@@ -2700,6 +2723,16 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
                                               <Sliders className="w-4 h-4 text-[#070D22]" />
                                               <span>View All My Submitted Details &amp; Brief</span>
                                             </button>
+                                            {canEditCustomOrder(req) && (
+                                              <button
+                                                type="button"
+                                                onClick={() => setEditModalRequest(req)}
+                                                className="px-4 py-2 rounded-xl bg-white border border-[#D4AF37] text-[#0B1330] hover:bg-[#FFF9EE] font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                                              >
+                                                <Pencil className="w-3.5 h-3.5 text-[#B88732]" />
+                                                <span>Edit Order</span>
+                                              </button>
+                                            )}
                                             <span className="text-xs font-mono text-[#5A6679]">
                                               {new Date(req.created_at).toLocaleDateString()}
                                             </span>
@@ -5260,6 +5293,20 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
           setOrderOtpModalState(prev => ({ ...prev, isOpen: false }));
           fetchCustomRequests();
           fetchClientOrders();
+        }}
+      />
+
+      <EditCustomOrderModal
+        request={editModalRequest}
+        onClose={() => setEditModalRequest(null)}
+        onSaved={(updated) => {
+          setCustomRequests((prev) =>
+            prev.map((item) => (item.id === updated.id ? updated : item))
+          );
+          setEditModalRequest(null);
+          setRevisionToastMsg('Custom order details updated successfully.');
+          setTimeout(() => setRevisionToastMsg(null), 5000);
+          fetchCustomRequests(true);
         }}
       />
 

@@ -716,6 +716,113 @@ class CustomRequestSerializer(serializers.ModelSerializer):
 
         return custom_req
 
+    def update(self, instance, validated_data):
+        draft_sketch_ids = validated_data.pop('draft_sketch_ids', None)
+        stones_data = validated_data.pop('stones_data', None)
+        selections_data = validated_data.pop('selections_data', None)
+        catalog_references_data = validated_data.pop('catalog_references_data', None)
+
+        if catalog_references_data is not None:
+            validated_data['catalog_references_data'] = catalog_references_data
+
+        instance = super().update(instance, validated_data)
+
+        req = self.context.get('request')
+        if req and hasattr(req, 'FILES'):
+            uploaded_images = req.FILES.getlist('images') or req.FILES.getlist('sketches')
+            for img in uploaded_images:
+                try:
+                    CustomRequestImage.objects.create(
+                        request=instance,
+                        image=img,
+                        is_draft=False
+                    )
+                except Exception as img_err:
+                    print(f"Error saving uploaded image on update: {img_err}")
+
+            uploaded_cads = req.FILES.getlist('cad_files')
+            for cad in uploaded_cads:
+                try:
+                    CustomRequestImage.objects.create(
+                        request=instance,
+                        image=cad,
+                        is_draft=False
+                    )
+                except Exception as cad_err:
+                    print(f"Error saving uploaded CAD file on update: {cad_err}")
+
+            ref_img = req.FILES.get('reference_image')
+            if ref_img:
+                try:
+                    instance.reference_image = ref_img
+                    instance.save(update_fields=['reference_image'])
+                except Exception as ref_err:
+                    print(f"Error saving reference_image on update: {ref_err}")
+
+            voice_file = req.FILES.get('voice_recording') or req.FILES.get('voice_note')
+            if voice_file:
+                try:
+                    instance.voice_recording = voice_file
+                    instance.save(update_fields=['voice_recording'])
+                except Exception as voice_err:
+                    print(f"Error saving voice_recording on update: {voice_err}")
+
+        if draft_sketch_ids and isinstance(draft_sketch_ids, list):
+            CustomRequestImage.objects.filter(id__in=draft_sketch_ids, is_draft=True).update(
+                request=instance,
+                is_draft=False
+            )
+
+        if stones_data is not None and isinstance(stones_data, list):
+            instance.stones.all().delete()
+            for s in stones_data:
+                if isinstance(s, dict):
+                    CustomRequestStone.objects.create(
+                        request=instance,
+                        stone_type=s.get('stone_type', 'Natural Diamond'),
+                        shape=str(s.get('shape', '')),
+                        setting_style=str(s.get('setting_style', '')),
+                        quantity=int(s.get('quantity', 1)),
+                        size_value=str(s.get('size_value', '')),
+                        size_unit=s.get('size_unit', 'carat'),
+                        color=str(s.get('color', '')),
+                        clarity=str(s.get('clarity', '')),
+                        is_center_stone=bool(s.get('is_center_stone', False))
+                    )
+
+        if selections_data is not None and isinstance(selections_data, list):
+            instance.selections.all().delete()
+            for sel in selections_data:
+                if isinstance(sel, dict):
+                    group_id = sel.get('group') or sel.get('group_id') or sel.get('option_group') or sel.get('group_key')
+                    value_id = sel.get('value') or sel.get('value_id') or sel.get('option_value')
+                    value_label = sel.get('value_label') or sel.get('label') or ''
+                    other_text = sel.get('other_text', '') or value_label
+                    if group_id:
+                        group_obj = (
+                            OptionGroup.objects.filter(id=group_id).first()
+                            if str(group_id).isdigit() else None
+                        ) or OptionGroup.objects.filter(key=str(group_id)).first() or OptionGroup.objects.filter(label__iexact=str(group_id)).first()
+
+                        if group_obj:
+                            val_obj = None
+                            if value_id and str(value_id).isdigit():
+                                val_obj = OptionValue.objects.filter(id=int(value_id), group=group_obj).first()
+                            if not val_obj and value_label:
+                                val_obj = OptionValue.objects.filter(group=group_obj, label__iexact=str(value_label).strip()).first()
+                            if not val_obj and value_id:
+                                val_obj = OptionValue.objects.filter(group=group_obj, label__iexact=str(value_id).strip()).first()
+
+                            final_label = val_obj.label if val_obj else (value_label or str(other_text or ''))
+                            CustomRequestSelection.objects.create(
+                                request=instance,
+                                group=group_obj,
+                                value=val_obj,
+                                other_text=final_label
+                            )
+
+        return instance
+
 
 # NON-CIRCULAR SUMMARY SERIALIZER FOR EMBEDDING INSIDE ORDERS
 class OrderCustomRequestSummarySerializer(serializers.ModelSerializer):
