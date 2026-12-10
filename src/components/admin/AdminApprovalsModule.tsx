@@ -1035,8 +1035,9 @@ export const AdminApprovalsModule: React.FC = () => {
             const rawPhone = String((inspectingItem as any).clientPhone || '').replace(/\D/g, '');
             const handleShareWhatsApp = () => {
               const clientName = (inspectingItem as any).clientName || 'Client';
-              const linksText = renderUrls.map((r, i) => `${i + 1}. ${r.url}`).join('\n');
-              const msg = `Hello ${clientName}, here are the CAD render preview images for "${inspectingItem.title}":\n${linksText}`;
+              const orderId = (inspectingItem as any).rawId || String(inspectingItem.id).replace(/\D/g, '');
+              const shortUrl = `${window.location.origin}/p/${orderId}`;
+              const msg = `Hello ${clientName}, your CAD render preview images for "${inspectingItem.title}" are ready:\n${shortUrl}`;
               const waBase = rawPhone ? `https://wa.me/${rawPhone}` : 'https://wa.me/';
               window.open(`${waBase}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
             };

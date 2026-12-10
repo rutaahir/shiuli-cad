@@ -172,6 +172,12 @@ def accept_order(order_id, staff_user):
         order.unassigned_since = None
         order.save()
 
+        from .models import OrderMilestone
+        OrderMilestone.objects.get_or_create(
+            order=order,
+            stage="Under Modeling — Accepted from Job Pool"
+        )
+
     # OUTSIDE transaction: notify staff pool that job is taken
     notify_order_taken(order, winning_staff=staff_user)
 

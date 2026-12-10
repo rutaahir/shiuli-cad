@@ -1389,6 +1389,40 @@ export const AdminFileEditsModule: React.FC = () => {
                             : `Send Official Quote (${quoteCurrency === 'USD' ? '$' : '₹'}${quotePriceInput || '0'})`}
                         </span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rawVal = quotePriceInput ? parseFloat(quotePriceInput) : Number(selectedReq.agreed_price || selectedReq.estimated_price_shown || 0);
+                          if (!rawVal || rawVal <= 0) {
+                            alert('Please enter a quote price first.');
+                            return;
+                          }
+                          const usdVal = quoteCurrency === 'USD' ? rawVal : rawVal / USD_TO_INR_RATE;
+                          const inrVal = Math.round(usdVal * USD_TO_INR_RATE);
+                          const orderNo = selectedReq.order?.id ? `ORD #${selectedReq.order.id}` : `EDIT #${selectedReq.id}`;
+                          const title = selectedReq.original_file_name || `CAD Modification #${selectedReq.id}`;
+                          const payUrl = `${window.location.origin}/account?tab=custom-orders&pay_edit=${selectedReq.id}`;
+                          const msg = [
+                            `Hello ${selectedReq.client_name || 'Valued Client'},`,
+                            ``,
+                            `Here is your official CAD Modification quotation from *Shiuli CAD Studio*:`,
+                            `• Order No: ${orderNo}`,
+                            `• Title: ${title}`,
+                            `• Quoted Price: $${usdVal.toFixed(2)} USD (≈ ₹${inrVal.toLocaleString('en-IN')} INR)`,
+                            quoteMessageInput.trim() ? `• Notes: ${quoteMessageInput.trim()}` : '',
+                            ``,
+                            `Click below to proceed directly to payment:`,
+                            payUrl,
+                          ].filter(Boolean).join('\n');
+                          const rawPhone = String(selectedReq.client_phone || '').replace(/\D/g, '');
+                          const waBase = rawPhone ? `https://wa.me/${rawPhone}` : 'https://wa.me/';
+                          window.open(`${waBase}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+                        }}
+                        className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                      >
+                        <span>Send Quote on WhatsApp (with Payment Link)</span>
+                      </button>
                     </form>
 
                     {/* ACTION 2: STATUS-AWARE CUSTOMER DECISION / APPROVAL / REJECTION */}

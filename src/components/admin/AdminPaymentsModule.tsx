@@ -2463,7 +2463,7 @@ export const AdminPaymentsModule: React.FC = () => {
                 <div>
                   <h4 className="font-serif text-xl font-bold tracking-tight text-[#17345C]">SHIULI CAD STUDIO</h4>
                   <p className="text-[11px] text-slate-500 font-mono">Bespoke Fine Jewellery CAD Engineering Atelier</p>
-                  <p className="text-[10px] text-slate-400">hello@shiulicadstudio.com &bull; +91 95747 87098</p>
+                  <p className="text-[10px] text-slate-400">hello@shiulicad.com &bull; +91 95747 87098</p>
                 </div>
                 <div className="text-right">
                   <span className="font-mono font-bold text-sm text-[#17345C] block">{viewSlipItem.id}</span>

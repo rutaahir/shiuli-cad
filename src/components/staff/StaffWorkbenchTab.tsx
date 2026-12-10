@@ -15,10 +15,10 @@ import {
 } from 'lucide-react';
 
 const WORKBENCH_STAGES = [
-  { step: 1, name: 'Setup', minProgress: 25, label: '01. Setup & Mesh' },
-  { step: 2, name: 'Modeling', minProgress: 60, label: '02. 3D Detailing' },
-  { step: 3, name: 'Studio QC', minProgress: 85, label: '03. Admin QC' },
-  { step: 4, name: 'Delivery', minProgress: 100, label: '04. Handover' },
+  { step: 1, name: 'Under Modeling', minProgress: 25, label: '01. Under Modeling' },
+  { step: 2, name: '3D Detailing', minProgress: 60, label: '02. 3D Detailing' },
+  { step: 3, name: 'Under Review', minProgress: 85, label: '03. Admin QC' },
+  { step: 4, name: 'Completed', minProgress: 100, label: '04. Handover' },
 ];
 
 interface JobCountdownTimerProps {

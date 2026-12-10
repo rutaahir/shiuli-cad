@@ -282,7 +282,7 @@ export const FloatingQuickMenu: React.FC<FloatingQuickMenuProps> = ({ onNavigate
 
                   {/* Email */}
                   <a
-                    href="mailto:hello@shiulicadstudio.com"
+                    href="mailto:hello@shiulicad.com"
                     className="flex items-center gap-1.5 sm:gap-2 group transition-colors"
                   >
                     <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#FFF9ED] border border-[#DFCBAA] flex items-center justify-center text-[#B88726] group-hover:bg-[#B88726] group-hover:text-white transition-all shrink-0">
@@ -293,7 +293,7 @@ export const FloatingQuickMenu: React.FC<FloatingQuickMenuProps> = ({ onNavigate
                         Email
                       </span>
                       <span className="block text-[9.5px] sm:text-[11px] font-bold text-[#0F264A] group-hover:text-[#B88726] transition-colors leading-tight truncate">
-                        hello@shiulicadstudio.com
+                        hello@shiulicad.com
                       </span>
                     </div>
                   </a>

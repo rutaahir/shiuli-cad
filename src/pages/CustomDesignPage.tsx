@@ -53,7 +53,7 @@ interface CustomDesignPageProps {
 
 const STUDIO_WHATSAPP_NUMBER = '919574787098';
 const STUDIO_TELEGRAM_LINK = 'https://t.me/+919574787098';
-const STUDIO_EMAIL = 'contact@shiulicad.com';
+const STUDIO_EMAIL = 'hello@shiulicad.com';
 
 export const CustomDesignPage: React.FC<CustomDesignPageProps> = ({
   initialProductId,

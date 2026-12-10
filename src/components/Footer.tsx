@@ -212,8 +212,8 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               </div>
               <div className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-[#D6AD62] shrink-0" />
-                <a href="mailto:hello@shiulicadstudio.com" className="hover:text-white transition-colors">
-                  hello@shiulicadstudio.com
+                <a href="mailto:hello@shiulicad.com" className="hover:text-white transition-colors">
+                  hello@shiulicad.com
                 </a>
               </div>
               <div className="flex items-start gap-2.5">
@@ -289,7 +289,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                 <span>Call Studio</span>
               </a>
               <a
-                href="mailto:hello@shiulicadstudio.com"
+                href="mailto:hello@shiulicad.com"
                 className="py-2.5 px-2 rounded-xl bg-[#0F223D] border border-[#D6AD62]/40 text-[#E8D7B7] hover:border-[#D6AD62] text-[11px] font-mono font-bold flex flex-col items-center justify-center gap-1 shadow-xs transition-all active:scale-95"
               >
                 <Mail className="w-4 h-4 text-[#D6AD62]" />

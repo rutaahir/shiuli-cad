@@ -900,22 +900,44 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
             "request": CustomRequestSerializer(custom_req, context={'request': request}).data
         })
 
-    # ADMIN PERMANENTLY DELETE CUSTOM REQUEST
+    # ADMIN OR CLIENT (IF UNCONFIRMED) PERMANENTLY DELETE CUSTOM REQUEST
     def destroy(self, request, *args, **kwargs):
-        if getattr(request.user, 'role', '') != 'admin' and not getattr(request.user, 'is_superuser', False):
-            return Response({"error": "Forbidden. Only Studio Super Admins can permanently delete custom requests."}, status=status.HTTP_403_FORBIDDEN)
         instance = self.get_object()
+        is_admin = getattr(request.user, 'role', '') == 'admin' or getattr(request.user, 'is_superuser', False)
+        is_owner = instance.client_id == request.user.id
+        if not is_admin and not is_owner:
+            return Response({"error": "Forbidden. You do not have permission to delete this request."}, status=status.HTTP_403_FORBIDDEN)
+
+        order = getattr(instance, 'order', None)
+        if not is_admin and order is not None:
+            confirmed_statuses = {
+                Order.Status.IN_DESIGN,
+                Order.Status.WITH_DESIGNER,
+                Order.Status.PENDING_REVIEW,
+                Order.Status.PREVIEW_READY,
+                Order.Status.REVISION_REQUESTED,
+                Order.Status.PENDING_FINAL_PAYMENT,
+                Order.Status.COMPLETED,
+            }
+            if order.advance_paid or order.balance_paid or order.status in confirmed_statuses:
+                return Response(
+                    {"error": "Confirmed or completed orders cannot be deleted."},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
         req_id = instance.id
         try:
             try:
-                order = getattr(instance, 'order', None)
                 if order:
+                    if not is_admin:
+                        order.is_deleted = True
+                        order.save(update_fields=['is_deleted'])
                     order.custom_request = None
                     order.save(update_fields=['custom_request'])
             except Exception:
                 pass
             instance.delete()
-            return Response({"message": f"Custom Request #{req_id} permanently deleted from database."}, status=status.HTTP_200_OK)
+            return Response({"message": f"Custom Request #{req_id} deleted."}, status=status.HTTP_200_OK)
         except Exception as e:
             return Response({"error": f"Failed to delete request: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -925,7 +947,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_permissions(self):
-        if self.action == 'download_deliverable_staff_admin':
+        if self.action in ['download_deliverable_staff_admin', 'public_preview']:
             return [permissions.AllowAny()]
         return super().get_permissions()
 
@@ -1637,6 +1659,45 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         return Response(StaffOrderSerializer(order, context={'request': request}).data)
 
+    # PUBLIC RENDER PREVIEW (Short link /p/<id> for WhatsApp sharing)
+    @action(detail=True, methods=['get'], permission_classes=[permissions.AllowAny], url_path='public-preview')
+    def public_preview(self, request, pk=None):
+        order = Order.objects.filter(id=pk, is_deleted=False).first()
+        if not order:
+            return Response({"error": "Order preview not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        title = "Bespoke Jewellery 3D CAD"
+        if getattr(order, 'is_file_edit', False) and getattr(order, 'file_edit_request', None):
+            title = order.file_edit_request.original_file_name or f"CAD Modification #{order.id}"
+        elif getattr(order, 'custom_request', None):
+            cat = getattr(order.custom_request, 'category', None)
+            title = (cat.name if cat else None) or f"Bespoke CAD Order #{order.id}"
+
+        renders = []
+        for d in order.deliverables.filter(file_type="render").order_by('-created_at'):
+            url = None
+            if d.file:
+                url = request.build_absolute_uri(d.file.url) if request else d.file.url
+            elif getattr(d, 'gdrive_view_link', None):
+                url = d.gdrive_view_link
+            if url:
+                renders.append({
+                    "id": d.id,
+                    "url": url,
+                    "filename": d.file.name.split('/')[-1] if d.file else f"Render_{d.id}.png",
+                })
+
+        if not renders and order.preview_image:
+            url = request.build_absolute_uri(order.preview_image.url) if request else order.preview_image.url
+            renders.append({"id": 0, "url": url, "filename": "Preview.png"})
+
+        return Response({
+            "order_id": order.id,
+            "title": title,
+            "status": order.status,
+            "renders": renders,
+        })
+
     # STAGE 10 — ADMIN QUALITY APPROVAL
     @action(detail=True, methods=['post'], permission_classes=[IsAdmin], url_path='admin-review')
     def admin_review(self, request, pk=None):
@@ -1647,20 +1708,20 @@ class OrderViewSet(viewsets.ModelViewSet):
         notes = request.data.get('notes', '')
 
         if decision == 'approve':
-            # Check if all stages are paid or balance is paid and no open revisions exist
-            has_open_revisions = order.revision_requests.filter(
-                status__in=[RevisionRequest.Status.OPEN, RevisionRequest.Status.IN_PROGRESS]
-            ).exists()
-
-            if (order.balance_paid or not order.payment_stages.exclude(status='paid').exists()) and not has_open_revisions:
+            all_stages_paid = not order.payment_stages.exclude(status='paid').exists()
+            if order.balance_paid or all_stages_paid:
                 order.status = Order.Status.COMPLETED
+                order.balance_paid = True
                 order.handed_over_at = timezone.now()
             else:
                 order.status = Order.Status.PREVIEW_READY
 
             order.quality_approved = True
             order.admin_review_notes = notes
-            order.save(update_fields=['status', 'quality_approved', 'admin_review_notes', 'handed_over_at'] if order.handed_over_at else ['status', 'quality_approved', 'admin_review_notes'])
+            update_fields = ['status', 'balance_paid', 'quality_approved', 'admin_review_notes']
+            if order.handed_over_at:
+                update_fields.append('handed_over_at')
+            order.save(update_fields=update_fields)
 
             if order.status == Order.Status.COMPLETED and order.assigned_staff:
                 try:

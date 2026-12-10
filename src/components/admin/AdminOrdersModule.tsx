@@ -414,13 +414,20 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({ staffList 
     });
   }, [purchases, searchQuery]);
 
+  const isOrderCompleted = (o: any) =>
+    !o.is_deleted && (o.status === 'completed' || (o.status === 'preview_ready' && Boolean(o.is_fully_paid)));
+  const isOrderInDesign = (o: any) =>
+    !o.is_deleted && ['in_design', 'with_designer', 'revision_requested'].includes(o.status);
+  const isOrderPreviewReady = (o: any) =>
+    !o.is_deleted && o.status === 'preview_ready' && !o.is_fully_paid;
+
   const filteredOrders = React.useMemo(() => {
     return orders.filter((o) => {
-      if (o.is_deleted) return true; // Always show when returned via exact search
+      if (o.is_deleted) return statusFilter === 'all';
       if (statusFilter === 'pending_review') return o.status === 'pending_review';
-      if (statusFilter === 'in_design') return o.status === 'in_design';
-      if (statusFilter === 'preview_ready') return o.status === 'preview_ready';
-      if (statusFilter === 'completed') return o.status === 'completed';
+      if (statusFilter === 'in_design') return isOrderInDesign(o);
+      if (statusFilter === 'preview_ready') return isOrderPreviewReady(o);
+      if (statusFilter === 'completed') return isOrderCompleted(o);
       if (statusFilter === 'cancelled') return o.status === 'cancelled';
       if (statusFilter === 'ready_cad') return false;
       return true;
@@ -499,9 +506,9 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({ staffList 
             { key: 'all', label: `All Orders (${orders.filter(o => !o.is_deleted).length + purchases.length})` },
             { key: 'ready_cad', label: `Ready CAD Sales (${purchases.length})` },
             { key: 'pending_review', label: `Pending QC Review (${orders.filter(o => !o.is_deleted && o.status === 'pending_review').length})` },
-            { key: 'in_design', label: `In Design (${orders.filter(o => !o.is_deleted && o.status === 'in_design').length})` },
-            { key: 'preview_ready', label: `Preview Ready (${orders.filter(o => !o.is_deleted && o.status === 'preview_ready').length})` },
-            { key: 'completed', label: `Completed (${orders.filter(o => !o.is_deleted && o.status === 'completed').length + purchases.filter(p => p.raw_status === 'paid').length})` },
+            { key: 'in_design', label: `In Design (${orders.filter(isOrderInDesign).length})` },
+            { key: 'preview_ready', label: `Preview Ready (${orders.filter(isOrderPreviewReady).length})` },
+            { key: 'completed', label: `Completed (${orders.filter(isOrderCompleted).length + purchases.filter(p => p.raw_status === 'paid').length})` },
             { key: 'cancelled', label: `Cancelled (${orders.filter(o => !o.is_deleted && o.status === 'cancelled').length + purchases.filter(p => p.raw_status === 'declined').length})` },
           ].map((t) => (
             <button
@@ -847,9 +854,20 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({ staffList 
                               </span>
                             );
                           }
+                          const effectiveCompleted = isOrderCompleted(ord);
+                          const statusLabel =
+                            effectiveCompleted
+                              ? 'COMPLETED'
+                              : ord.status === 'pending_review'
+                              ? '⚠️ UNDER REVIEW (QC)'
+                              : ord.status === 'with_designer'
+                              ? 'UNDER MODELING'
+                              : ord.status === 'in_design'
+                              ? 'IN JOB POOL'
+                              : ord.status.replace(/_/g, ' ');
                           return (
                             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1 ${
-                              ord.status === 'completed'
+                              effectiveCompleted
                                 ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                                 : ord.status === 'pending_review'
                                 ? 'bg-amber-100 text-amber-800 border border-amber-300 animate-pulse'
@@ -857,7 +875,7 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({ staffList 
                                 ? 'bg-purple-100 text-purple-800 border border-purple-300'
                                 : 'bg-blue-100 text-blue-800 border border-blue-300'
                             }`}>
-                              {ord.status === 'pending_review' ? '⚠️ Pending QC Review' : ord.status.replace('_', ' ')}
+                              {statusLabel}
                             </span>
                           );
                         })()}

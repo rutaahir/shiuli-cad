@@ -100,6 +100,39 @@ class FileEditRequestViewSet(viewsets.ModelViewSet):
             return FileEditRequest.objects.none()
         return FileEditRequest.objects.filter(client=user).order_by('-created_at')
 
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        is_admin = getattr(request.user, 'role', '') == 'admin' or getattr(request.user, 'is_superuser', False)
+        is_owner = instance.client_id == request.user.id
+        if not is_admin and not is_owner:
+            return Response({"error": "Forbidden. You do not have permission to delete this request."}, status=status.HTTP_403_FORBIDDEN)
+
+        order = getattr(instance, 'order', None)
+        if not is_admin and order is not None:
+            confirmed_statuses = {
+                Order.Status.IN_DESIGN,
+                Order.Status.WITH_DESIGNER,
+                Order.Status.PENDING_REVIEW,
+                Order.Status.PREVIEW_READY,
+                Order.Status.REVISION_REQUESTED,
+                Order.Status.PENDING_FINAL_PAYMENT,
+                Order.Status.COMPLETED,
+            }
+            if order.advance_paid or order.balance_paid or order.status in confirmed_statuses:
+                return Response(
+                    {"error": "Confirmed or completed orders cannot be deleted."},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+        try:
+            if order and not is_admin:
+                order.is_deleted = True
+                order.file_edit_request = None
+                order.save(update_fields=['is_deleted', 'file_edit_request'])
+            instance.delete()
+            return Response({"message": "File modification request deleted."}, status=status.HTTP_200_OK)
+        except Exception as e:
+            return Response({"error": f"Failed to delete request: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
+
     def create(self, request, *args, **kwargs):
         data = request.data.copy()
 

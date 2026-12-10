@@ -883,7 +883,7 @@ class DesignerApplicationCreateView(APIView):
         # Admin Email Notification
         admin_emails = list(User.objects.filter(role=User.Role.ADMIN).exclude(email='').values_list('email', flat=True))
         if not admin_emails:
-            admin_emails = [getattr(settings, 'ADMIN_EMAIL', 'admin@shiulicadstudio.com'), getattr(settings, 'DEFAULT_FROM_EMAIL', 'admin@shiulicadstudio.com')]
+            admin_emails = [getattr(settings, 'ADMIN_EMAIL', 'hello@shiulicad.com'), getattr(settings, 'DEFAULT_FROM_EMAIL', 'hello@shiulicad.com')]
 
         admin_subject = f"New CAD Designer Application - {first_name} {last_name}"
         admin_message = (
@@ -920,7 +920,7 @@ class DesignerApplicationCreateView(APIView):
             send_mail(
                 subject=admin_subject,
                 message=admin_message,
-                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@shiulicadstudio.com'),
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'hello@shiulicad.com'),
                 recipient_list=admin_emails,
                 html_message=admin_html,
                 fail_silently=True
@@ -1059,7 +1059,7 @@ class DesignerApplicationApproveView(APIView):
 
         email_sent = False
         email_error = None
-        sender_email = getattr(settings, 'EMAIL_HOST_USER', None) or getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@shiulicadstudio.com')
+        sender_email = getattr(settings, 'EMAIL_HOST_USER', None) or getattr(settings, 'DEFAULT_FROM_EMAIL', 'hello@shiulicad.com')
         from_header = f"Shiuli CAD Studio <{sender_email}>" if '<' not in str(sender_email) else sender_email
 
         try:
@@ -1156,7 +1156,7 @@ class DesignerApplicationDeclineView(APIView):
             send_mail(
                 subject=decline_subject,
                 message=decline_message,
-                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@shiulicadstudio.com'),
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'hello@shiulicad.com'),
                 recipient_list=[app.email],
                 html_message=decline_html,
                 fail_silently=True
@@ -1239,7 +1239,7 @@ class DesignerApplicationResendEmailView(APIView):
             f"https://shiulicadstudio.com"
         )
 
-        sender_email = getattr(settings, 'EMAIL_HOST_USER', None) or getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@shiulicadstudio.com')
+        sender_email = getattr(settings, 'EMAIL_HOST_USER', None) or getattr(settings, 'DEFAULT_FROM_EMAIL', 'hello@shiulicad.com')
         from_header = f"Shiuli CAD Studio <{sender_email}>" if '<' not in str(sender_email) else sender_email
 
         email_sent = False

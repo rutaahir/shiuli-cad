@@ -69,11 +69,11 @@ export async function sendOtpEmail(toEmail: string, otpCode: string, purpose: st
         <p style="color: #94A3B8; font-size: 11px; margin-top: 15px;">This verification code is valid for 10 minutes. Please do not share it with anyone.</p>
       </div>
 
-      <p style="color: #C9C2A6; font-size: 12px; line-height: 1.6;">If you did not request this security code, please disregard this email or contact atelier support immediately at <a href="mailto:hello@shiulicadstudio.com" style="color: #F5E7A3; text-decoration: underline;">hello@shiulicadstudio.com</a>.</p>
+      <p style="color: #C9C2A6; font-size: 12px; line-height: 1.6;">If you did not request this security code, please disregard this email or contact atelier support immediately at <a href="mailto:hello@shiulicad.com" style="color: #F5E7A3; text-decoration: underline;">hello@shiulicad.com</a>.</p>
 
       <div style="border-top: 1px solid rgba(212,175,55,0.2); margin-top: 30px; padding-top: 20px; text-align: center; color: #64748B; font-size: 10px;">
         <p style="margin: 3px 0;">468/6, CHATRABHUJDARSHAN CO OP H.SOC, MANEK CHOWK, SANKADI SHERI, OPP B.D.COLLEGE, AHMEDABAD 1</p>
-        <p style="margin: 3px 0;">Phone: +91 95747 87098 | Email: hello@shiulicadstudio.com</p>
+        <p style="margin: 3px 0;">Phone: +91 95747 87098 | Email: hello@shiulicad.com</p>
         <p style="margin: 10px 0 0 0; color: #475569;">© ${new Date().getFullYear()} Shiuli CAD Studio. All Rights Reserved.</p>
       </div>
     </div>
@@ -127,7 +127,7 @@ export async function sendCadDownloadEmail(
 
       <div style="border-top: 1px solid rgba(212,175,55,0.2); margin-top: 30px; padding-top: 20px; text-align: center; color: #64748B; font-size: 10px;">
         <p style="margin: 3px 0;">468/6, CHATRABHUJDARSHAN CO OP H.SOC, MANEK CHOWK, SANKADI SHERI, OPP B.D.COLLEGE, AHMEDABAD 1</p>
-        <p style="margin: 3px 0;">Phone: +91 95747 87098 | Email: hello@shiulicadstudio.com</p>
+        <p style="margin: 3px 0;">Phone: +91 95747 87098 | Email: hello@shiulicad.com</p>
         <p style="margin: 10px 0 0 0; color: #475569;">© ${new Date().getFullYear()} Shiuli CAD Studio. All Rights Reserved.</p>
       </div>
     </div>
@@ -168,7 +168,7 @@ export async function sendCustomDesignConfirmationEmail(toEmail: string, designT
 
       <div style="border-top: 1px solid rgba(212,175,55,0.2); margin-top: 30px; padding-top: 20px; text-align: center; color: #64748B; font-size: 10px;">
         <p style="margin: 3px 0;">468/6, CHATRABHUJDARSHAN CO OP H.SOC, MANEK CHOWK, SANKADI SHERI, OPP B.D.COLLEGE, AHMEDABAD 1</p>
-        <p style="margin: 3px 0;">Phone: +91 95747 87098 | Email: hello@shiulicadstudio.com</p>
+        <p style="margin: 3px 0;">Phone: +91 95747 87098 | Email: hello@shiulicad.com</p>
         <p style="margin: 10px 0 0 0; color: #475569;">© ${new Date().getFullYear()} Shiuli CAD Studio. All Rights Reserved.</p>
       </div>
     </div>
@@ -176,7 +176,7 @@ export async function sendCustomDesignConfirmationEmail(toEmail: string, designT
 
   // Also send copy to studio inbox shiulicad@gmail.com
   await sendEmail({
-    to: 'shiulicad@gmail.com',
+    to: 'hello@shiulicad.com',
     subject: `[STUDIO ALERT] New Custom Design Request: ${designTitle} from ${clientName}`,
     html: `<p><strong>Client:</strong> ${clientName} (${toEmail})</p><p><strong>Title:</strong> ${designTitle}</p><p><strong>Category:</strong> ${categoryName}</p><p><strong>Specs:</strong> ${detailsSummary}</p>`,
     text: `New Custom Design Request from ${clientName} (${toEmail}): ${designTitle}`,
@@ -215,7 +215,7 @@ export async function sendContactFormEmail(name: string, clientEmail: string, me
 
       <div style="border-top: 1px solid rgba(212,175,55,0.2); margin-top: 30px; padding-top: 20px; text-align: center; color: #64748B; font-size: 10px;">
         <p style="margin: 3px 0;">468/6, CHATRABHUJDARSHAN CO OP H.SOC, MANEK CHOWK, SANKADI SHERI, OPP B.D.COLLEGE, AHMEDABAD 1</p>
-        <p style="margin: 3px 0;">Phone: +91 95747 87098 | Email: hello@shiulicadstudio.com</p>
+        <p style="margin: 3px 0;">Phone: +91 95747 87098 | Email: hello@shiulicad.com</p>
         <p style="margin: 10px 0 0 0; color: #475569;">© ${new Date().getFullYear()} Shiuli CAD Studio. All Rights Reserved.</p>
       </div>
     </div>
@@ -223,7 +223,7 @@ export async function sendContactFormEmail(name: string, clientEmail: string, me
 
   // Send copy to studio inbox shiulicad@gmail.com
   await sendEmail({
-    to: 'shiulicad@gmail.com',
+    to: 'hello@shiulicad.com',
     subject: `[INQUIRY ALERT] Contact Form Submission from ${name} (${clientEmail})`,
     html: `<p><strong>Name:</strong> ${name}</p><p><strong>Email:</strong> ${clientEmail}</p><p><strong>Subject:</strong> ${messageSubject}</p><p><strong>Message:</strong> ${messageBody}</p>`,
     text: `New contact form inquiry from ${name} (${clientEmail}): ${messageBody}`,

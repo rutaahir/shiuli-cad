@@ -33,6 +33,7 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { SecureDownloadPage } from './pages/SecureDownloadPage';
+import { PublicPreviewPage } from './pages/PublicPreviewPage';
 
 // Restructure New Pages
 import { ServiceLandingPage } from './pages/ServiceLandingPage';
@@ -42,6 +43,7 @@ import { PortfolioPage } from './pages/PortfolioPage';
 import { PricingPage } from './pages/PricingPage';
 
 import { FloatingQuickMenu } from './components/FloatingQuickMenu';
+import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 
 import { CheckCircle2, X } from 'lucide-react';
 
@@ -151,6 +153,10 @@ function getInitialRouteState() {
   if (path === '/blog') return { page: 'blog' as PageId, tab: undefined, category: 'all', productId: DEFAULT_PRODUCT_ID, customProductId: undefined, serviceSlug: undefined };
   if (path === '/contact') return { page: 'contact' as PageId, tab: undefined, category: 'all', productId: DEFAULT_PRODUCT_ID, customProductId: undefined, serviceSlug: undefined };
   if (path.startsWith('/download/')) return { page: 'secure-download' as PageId, tab: undefined, category: 'all', productId: DEFAULT_PRODUCT_ID, customProductId: undefined, serviceSlug: undefined };
+  if (path.startsWith('/p/')) {
+    const previewOrderId = path.replace('/p/', '').replace(/\/$/, '');
+    return { page: 'public-preview' as PageId, tab: undefined, category: 'all', productId: previewOrderId || '0', customProductId: undefined, serviceSlug: undefined };
+  }
   if (path === '/account' || path === '/dashboard') {
     const savedTab = typeof window !== 'undefined' ? localStorage.getItem('shiuli_client_active_tab') || undefined : undefined;
     return {
@@ -239,6 +245,17 @@ function MainApp() {
       localStorage.setItem(`shiuli_cart_${user.id}`, JSON.stringify(cartItems));
     }
   }, [cartItems, isLoggedIn, user]);
+
+  // Redirect unauthenticated users clicking a direct WhatsApp payment link to /login, then back to payment
+  useEffect(() => {
+    if (isLoading) return;
+    const searchParams = new URLSearchParams(window.location.search);
+    const hasPayParam = searchParams.has('pay_req') || searchParams.has('pay_edit');
+    if (!isLoggedIn && currentPage === 'account' && hasPayParam) {
+      sessionStorage.setItem('shiuli_post_login_redirect', window.location.pathname + window.location.search);
+      setCurrentPage('login');
+    }
+  }, [isLoading, isLoggedIn, currentPage]);
 
   // Sync state with browser URL & handle back/forward buttons
   useEffect(() => {
@@ -551,6 +568,13 @@ function MainApp() {
             <LoginPage
               onNavigate={handleNavigate}
               onSuccess={() => {
+                const redirectUrl = sessionStorage.getItem('shiuli_post_login_redirect');
+                if (redirectUrl) {
+                  sessionStorage.removeItem('shiuli_post_login_redirect');
+                  window.history.pushState({}, '', redirectUrl);
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                  return;
+                }
                 const userStr = localStorage.getItem('shiuli_user');
                 let role = 'client';
                 let isSuper = false;
@@ -575,7 +599,16 @@ function MainApp() {
           {currentPage === 'register' && (
             <RegisterPage
               onNavigate={handleNavigate}
-              onSuccess={() => handleNavigate('account')}
+              onSuccess={() => {
+                const redirectUrl = sessionStorage.getItem('shiuli_post_login_redirect');
+                if (redirectUrl) {
+                  sessionStorage.removeItem('shiuli_post_login_redirect');
+                  window.history.pushState({}, '', redirectUrl);
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                  return;
+                }
+                handleNavigate('account');
+              }}
             />
           )}
 
@@ -640,6 +673,10 @@ function MainApp() {
           {currentPage === 'secure-download' && (
             <SecureDownloadPage />
           )}
+
+          {currentPage === 'public-preview' && (
+            <PublicPreviewPage orderId={selectedProductId} onNavigate={handleNavigate} />
+          )}
         </PageTransition>
 
       </main>
@@ -694,6 +731,9 @@ function MainApp() {
 
       {/* Floating Quick Menu + Scroll-to-Top */}
       {!isAuthPage && <FloatingQuickMenu onNavigate={handleNavigate} currentPage={currentPage} />}
+
+      {/* PWA App Install Prompt for Customers */}
+      {!isAuthPage && currentPage !== 'admin' && currentPage !== 'staff-portal' && <PWAInstallPrompt />}
 
       {/* Toast Notification */}
       {toastMessage && (

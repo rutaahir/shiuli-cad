@@ -61,7 +61,8 @@ import {
   Cloud,
   Menu,
   Wallet,
-  Pencil
+  Pencil,
+  Trash2
 } from 'lucide-react';
 import { RevealOnScroll } from '../components/motion/RevealOnScroll';
 import { BrandLogo } from '../components/BrandLogo';
@@ -1037,6 +1038,29 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
     }
   };
 
+  const handleDeleteUnconfirmedOrder = async (item: any, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const label = item.is_file_edit ? `File Edit #${item.id}` : `Request #${item.id}`;
+    if (!window.confirm(`Delete ${label}?\n\nThis unconfirmed order will be permanently removed.`)) {
+      return;
+    }
+    try {
+      if (item.is_file_edit) {
+        await api.request(`/file-edits/${item.id}/`, { method: 'DELETE' });
+      } else {
+        await api.request(`/custom-requests/${item.id}/`, { method: 'DELETE' });
+      }
+      setCustomRequests((prev) =>
+        prev.filter((r) => !(String(r.id) === String(item.id) && Boolean(r.is_file_edit) === Boolean(item.is_file_edit)))
+      );
+      if (selectedCustomOrder && String(selectedCustomOrder.id) === String(item.id) && Boolean(selectedCustomOrder.is_file_edit) === Boolean(item.is_file_edit)) {
+        setSelectedCustomOrder(null);
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Could not delete this order. Confirmed orders cannot be deleted.');
+    }
+  };
+
   const handleSendCounterOffer = async (e: React.FormEvent, reqId: number) => {
     e.preventDefault();
     const priceStr = counterPriceInput[reqId];
@@ -1116,6 +1140,49 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
       currency: targetOrder?.currency || (Number(unpaidAmount) <= 500 ? 'USD' : 'INR'),
     });
   };
+
+  // Deep-link from WhatsApp Quotation Payment Link (?pay_req=ID or ?pay_edit=ID)
+  const handledPayDeepLinkRef = React.useRef<string | null>(null);
+  useEffect(() => {
+    if (loadingCustom || customRequests.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const payReqId = params.get('pay_req');
+    const payEditId = params.get('pay_edit');
+    const deepKey = payReqId ? `req_${payReqId}` : payEditId ? `edit_${payEditId}` : null;
+    if (!deepKey || handledPayDeepLinkRef.current === deepKey) return;
+
+    const target = customRequests.find((r: any) =>
+      payEditId ? Boolean(r.is_file_edit) && String(r.id) === payEditId : !r.is_file_edit && String(r.id) === payReqId
+    );
+    if (!target) return;
+
+    handledPayDeepLinkRef.current = deepKey;
+    params.delete('pay_req');
+    params.delete('pay_edit');
+    const cleanSearch = params.toString();
+    window.history.replaceState({}, '', `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}`);
+
+    setActiveTab('custom-orders');
+    handleOpenCustomOrder(target, 'payments');
+
+    const targetOrder =
+      target.order ||
+      clientOrders.find((o: any) =>
+        target.is_file_edit
+          ? String(o.file_edit_request?.id || o.file_edit_request) === String(target.id)
+          : String(o.custom_request?.id || o.custom_request) === String(target.id)
+      );
+
+    if (targetOrder) {
+      const stages: any[] = targetOrder.payment_stages || [];
+      const dueStage = stages.find((s: any) => s.status === 'due') || stages.find((s: any) => s.status !== 'paid');
+      if (dueStage) {
+        handlePayStage(dueStage, targetOrder.id);
+      }
+    } else if (target.status === 'quoted' || target.status === 'negotiating') {
+      handleAcceptQuote(target.id);
+    }
+  }, [loadingCustom, customRequests, clientOrders]);
 
   const handleStagePaymentSuccess = async (result: any) => {
     try {
@@ -1748,24 +1815,43 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
                           const isCardExpanded = mobileExpandedCards[itemKey] !== undefined ? mobileExpandedCards[itemKey] : isItemActive;
 
                           const orderBadgeTitle = item.is_file_edit ? `FILE EDIT #${item.id}` : (itemOrder ? `ORDER #${itemOrder.id}` : `REQ #${item.id || 'NEW'}`);
-                          const statusText = item.is_file_edit ? (
-                            item.status === 'agreed'
-                              ? 'Approved & Agreed'
-                              : item.status === 'rejected'
-                                ? 'Order Declined'
-                                : item.status === 'quoted'
-                                  ? 'Official Quote Ready'
-                                  : item.status === 'negotiating'
-                                    ? 'Negotiating Price'
-                                    : 'Under Assessment'
-                          ) : (
-                            itemAssigned
-                              ? 'In CAD Production'
-                              : itemOrder
-                                ? 'Order Confirmed'
-                                : item.status === 'quoted'
-                                  ? 'Official Quote Ready'
-                                  : 'Brief In Review'
+                          const statusText = itemOrder?.status === 'completed'
+                            ? 'Completed'
+                            : itemOrder?.status === 'preview_ready'
+                              ? (itemFullyPaid ? 'Completed' : 'Preview Ready')
+                              : itemOrder?.status === 'pending_review'
+                                ? 'Under Review (Admin QC)'
+                                : itemOrder?.status === 'revision_requested'
+                                  ? 'Under Modeling (Revision)'
+                                  : (itemOrder?.status === 'with_designer' || itemAssigned)
+                                    ? 'Under Modeling'
+                                    : itemOrder?.status === 'in_design'
+                                      ? 'In Job Pool (Confirmed)'
+                                      : item.is_file_edit ? (
+                                        item.status === 'agreed'
+                                          ? 'Approved & Agreed'
+                                          : item.status === 'rejected'
+                                            ? 'Order Declined'
+                                            : item.status === 'quoted'
+                                              ? 'Official Quote Ready'
+                                              : item.status === 'negotiating'
+                                                ? 'Negotiating Price'
+                                                : 'Under Assessment'
+                                      ) : (
+                                        itemOrder
+                                          ? 'Order Confirmed'
+                                          : item.status === 'quoted'
+                                            ? 'Official Quote Ready'
+                                            : 'Brief In Review'
+                                      );
+
+                          const isConfirmedByAdmin = Boolean(
+                            itemOrder &&
+                            (itemOrder.advance_paid ||
+                              itemOrder.balance_paid ||
+                              ['in_design', 'with_designer', 'pending_review', 'preview_ready', 'revision_requested', 'pending_final_payment', 'completed'].includes(
+                                itemOrder.status
+                              ))
                           );
 
                           return (
@@ -1796,6 +1882,17 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
                                   </div>
 
                                   <div className="flex items-center gap-1.5 shrink-0">
+                                    {!isConfirmedByAdmin && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => handleDeleteUnconfirmedOrder(item, e)}
+                                        className="p-2 min-h-[44px] min-w-[44px] rounded-xl bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 flex items-center justify-center cursor-pointer shadow-2xs"
+                                        title="Delete unconfirmed order"
+                                        aria-label="Delete unconfirmed order"
+                                      >
+                                        <Trash2 className="w-4 h-4" />
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -1848,6 +1945,17 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
                                     </div>
 
                                     <div className="flex items-center gap-1.5 shrink-0">
+                                      {!isConfirmedByAdmin && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => handleDeleteUnconfirmedOrder(item, e)}
+                                          className="p-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 hover:text-rose-700 flex items-center justify-center cursor-pointer transition-colors"
+                                          title="Delete unconfirmed order"
+                                          aria-label="Delete unconfirmed order"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
                                       {/* Mobile Collapse Chevron */}
                                       <button
                                         type="button"
@@ -2032,17 +2140,23 @@ export const ClientDashboardPage: React.FC<ClientDashboardPageProps> = ({
                                 }`}>
                                 {req.status === 'rejected'
                                   ? 'Order Declined'
-                                  : assignedStaff
-                                    ? 'CAD Production Active'
-                                    : (paidVal > 0 || order?.advance_paid || order?.is_fully_paid)
-                                      ? 'Order Confirmed & Active'
-                                      : isOrderConfirmed
-                                        ? `Pay ${getAdvanceStageSplits(req, order).advPct}% Advance to Confirm`
-                                        : req.status === 'quoted'
-                                          ? 'Official Quote Received'
-                                          : req.status === 'negotiating'
-                                            ? 'Negotiation Active'
-                                            : 'Under Assessment'}
+                                  : order?.status === 'completed'
+                                    ? 'Completed'
+                                    : order?.status === 'pending_review'
+                                      ? 'Under Review (Admin QC)'
+                                      : order?.status === 'preview_ready'
+                                        ? (isFullyPaid ? 'Completed' : 'Preview Ready')
+                                        : (order?.status === 'with_designer' || assignedStaff)
+                                          ? 'Under Modeling'
+                                          : (paidVal > 0 || order?.advance_paid || order?.is_fully_paid)
+                                            ? 'Order Confirmed & Active'
+                                            : isOrderConfirmed
+                                              ? `Pay ${getAdvanceStageSplits(req, order).advPct}% Advance to Confirm`
+                                              : req.status === 'quoted'
+                                                ? 'Official Quote Received'
+                                                : req.status === 'negotiating'
+                                                  ? 'Negotiation Active'
+                                                  : 'Under Assessment'}
                               </span>
                             </div>
                             <h3 className="font-serif text-base sm:text-xl font-bold text-white mt-1 truncate max-w-sm sm:max-w-md">

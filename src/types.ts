@@ -19,7 +19,8 @@ export type PageId =
   | 'login'
   | 'register'
   | 'forgot-password'
-  | 'secure-download';
+  | 'secure-download'
+  | 'public-preview';
 
 export interface ServicePageFeatureData {
   id: number;

@@ -544,10 +544,10 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                       Official Studio Email
                     </span>
                     <a
-                      href="mailto:hello@shiulicadstudio.com"
+                      href="mailto:hello@shiulicad.com"
                       className="text-sm font-medium text-[#17345C] hover:text-[#B88732] transition-colors"
                     >
-                      hello@shiulicadstudio.com
+                      hello@shiulicad.com
                     </a>
                     <span className="text-[11px] text-[#687386] block mt-0.5">
                       Instant transmission for reference files &amp; specifications

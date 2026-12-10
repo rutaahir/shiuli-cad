@@ -304,7 +304,7 @@ def build_luxury_email_html(
           ⏱ {footer_text}
         </p>
         <div style="border-top: 1px solid rgba(255,255,255,0.1); margin-top: 28px; padding-top: 20px; font-size: 11px; color: #6B7280; text-align: center; line-height: 1.5;">
-          Shiuli CAD Studio &bull; Precision Jewelry CAD Engineering &bull; support@shiulicad.com
+          Shiuli CAD Studio &bull; Precision Jewelry CAD Engineering &bull; hello@shiulicad.com
         </div>
       </div>
     </div>
@@ -341,7 +341,7 @@ def send_otp_email(email: str, otp_code: str, name: str = None, purpose: str = "
             f"Hello {client_name},",
             "Your production-ready watertight jewellery CAD files (.3DM, .STL, 4K Renders) are ready for download. Please enter this 6-digit verification code on your order download page:",
         ]
-        footer_note = "For security, this download token is valid for a single session. Contact support@shiulicad.com for assistance."
+        footer_note = "For security, this download token is valid for a single session. Contact hello@shiulicad.com for assistance."
     elif purpose == "email_change":
         subject = f"Verify New Email Address: {otp_code} — Shiuli CAD Studio"
         headline = "Confirm Your New Email Address"

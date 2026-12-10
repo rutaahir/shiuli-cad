@@ -40,10 +40,10 @@ interface StaffActiveJobWorkspaceProps {
 }
 
 const MILESTONES: { name: StaffActiveJob['currentMilestone']; progress: number; label: string }[] = [
-  { name: 'Started', progress: 25, label: '01. Blueprint Setup & Mesh Blocking' },
-  { name: 'Modeling', progress: 60, label: '02. Stone Seats & Filigree Detailing' },
-  { name: 'Refining', progress: 85, label: '03. Tolerances, Prongs & Castability' },
-  { name: 'Ready for Delivery', progress: 100, label: '04. Final STL Export & 4K Renders' },
+  { name: 'Started', progress: 25, label: '01. Under Modeling — Blueprint & Mesh Setup' },
+  { name: 'Modeling', progress: 60, label: '02. Under Modeling — Stone Seats & Detailing' },
+  { name: 'Refining', progress: 85, label: '03. Under Review — Submitted for Admin QC' },
+  { name: 'Ready for Delivery', progress: 100, label: '04. Completed — QC Approved & Ready' },
 ];
 
 export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = ({
@@ -181,19 +181,12 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
     { name: 'Ready for Delivery' as const, progress: 100, label: '04. Watertight CAD Export & 3D Render' },
   ] : MILESTONES;
 
-  // Determine current milestone stage from backend milestones
+  // Automatically determine current milestone stage from order status, deliverables, and milestones
   const getLatestMilestoneIndex = () => {
-    if (orderData?.status === 'completed' || orderData?.status === 'delivered') return 3;
-    if (orderData?.status === 'pending_review' || orderData?.status === 'preview_ready') return 2;
+    if (orderData?.status === 'completed' || orderData?.status === 'delivered' || orderData?.status === 'preview_ready') return 3;
+    if (orderData?.status === 'pending_review') return 2;
 
-    if (!milestonesList || milestonesList.length === 0) {
-      if (deliverablesList.length >= 3) return 2;
-      if (deliverablesList.length >= 2) return 1;
-      if (deliverablesList.length >= 1) return 0;
-      return -1; // Freshly accepted order: no milestone marked yet (0% progress)
-    }
-
-    const stageNames = milestonesList.map((m: any) => (m.stage || '').toLowerCase());
+    const stageNames = (milestonesList || []).map((m: any) => (m.stage || '').toLowerCase());
     let highestIdx = -1;
     activeMilestones.forEach((m, idx) => {
       if (stageNames.some((s: string) => s.includes(m.name.toLowerCase()) || s.includes(m.label.toLowerCase()) || s.includes(`0${idx + 1}.`))) {
@@ -201,10 +194,12 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
       }
     });
 
-    if (highestIdx === -1) {
-      if (deliverablesList.length >= 3) return 2;
-      if (deliverablesList.length >= 2) return 1;
-      if (deliverablesList.length >= 1) return 0;
+    if (deliverablesList.length >= 2 && highestIdx < 1) highestIdx = 1;
+    else if (deliverablesList.length >= 1 && highestIdx < 0) highestIdx = 0;
+
+    // Automatically mark Step 01 (Under Modeling) as soon as staff accepts from job pool (with_designer / revision_requested)
+    if (highestIdx < 0 && (orderData?.status === 'with_designer' || orderData?.status === 'revision_requested')) {
+      return 0;
     }
 
     return highestIdx;
@@ -843,9 +838,22 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
 
             <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E8D7B7] text-xs text-[#6B7280] flex items-center justify-between">
               <span>
-                Current Stage: <strong className="text-[#17243B] font-serif">{currentMilestoneObj ? currentMilestoneObj.label : 'Commission Claimed • Ready to Begin Blueprint Setup'}</strong>
+                Current Stage:{' '}
+                <strong className="text-[#17243B] font-serif">
+                  {orderData?.status === 'completed'
+                    ? 'Completed — Approved & Handed Over'
+                    : orderData?.status === 'preview_ready'
+                    ? 'Approved by Admin QC — Preview Ready'
+                    : orderData?.status === 'pending_review'
+                    ? 'Under Review — Submitted for Admin QC'
+                    : orderData?.status === 'revision_requested'
+                    ? 'Under Modeling — Revision Requested'
+                    : orderData?.status === 'with_designer'
+                    ? (currentMilestoneObj ? currentMilestoneObj.label : 'Under Modeling — Active in CAD Workbench')
+                    : (currentMilestoneObj ? currentMilestoneObj.label : 'In Job Pool')}
+                </strong>
               </span>
-              <span className="text-[10px] text-slate-400 font-mono">Click any step to advance milestone</span>
+              <span className="text-[10px] text-slate-400 font-mono">Updates automatically by order status</span>
             </div>
           </div>
 

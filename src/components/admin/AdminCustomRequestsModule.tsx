@@ -581,6 +581,38 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
     }
   };
 
+  const handleSendQuoteWhatsApp = () => {
+    if (!activeReq) return;
+    const rawUsd = quoteInput !== '' ? Number(quoteInput) : previewUsd;
+    if (!rawUsd || rawUsd <= 0) {
+      alert('Please enter a quote price or ensure a quoted price exists before sending on WhatsApp.');
+      return;
+    }
+    const inrVal = Math.round(rawUsd * 86.85);
+    const advVal = (rawUsd * activeAdvPct) / 100;
+    const orderNo = activeReq.order?.id ? `ORD #${activeReq.order.id}` : `REQ #${activeReq.id}`;
+    const title = activeReq.category_name || activeReq.title || 'Custom Jewellery CAD';
+    const payUrl = `${window.location.origin}/account?tab=custom-orders&pay_req=${activeReq.id}`;
+    const msg = [
+      `Hello ${activeReq.client_name || 'Valued Client'},`,
+      ``,
+      `Here is your official quotation from *Shiuli CAD Studio*:`,
+      `• Order No: ${orderNo}`,
+      `• Title: ${title}`,
+      `• Quoted Price: $${rawUsd.toFixed(2)} USD (≈ ₹${inrVal.toLocaleString('en-IN')} INR)`,
+      `• ${activeAdvPct}% Advance to Start: $${advVal.toFixed(2)} USD`,
+      textMessageInput.trim() ? `• Notes: ${textMessageInput.trim()}` : '',
+      ``,
+      `Click below to proceed directly to payment:`,
+      payUrl,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const rawPhone = String(activeReq.contact_phone || '').replace(/\D/g, '');
+    const waBase = rawPhone ? `https://wa.me/${rawPhone}` : 'https://wa.me/';
+    window.open(`${waBase}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
+
   const handleSaveAdvancePct = async (reqId: number) => {
     const clampedAdv = Math.min(100, Math.max(1, Number(advancePctInput) || defaultAdvancePct));
     setIsSavingAdvPct(true);
@@ -1980,6 +2012,16 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                               <span>{isClientOffer ? 'Send Counter' : 'Send Quote'}</span>
                             </>
                           )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleSendQuoteWhatsApp}
+                          className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer shrink-0 w-full sm:w-auto justify-center transition-colors"
+                          title="Send quotation with direct payment link on WhatsApp"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>WhatsApp Quote</span>
                         </button>
                       </div>
 
