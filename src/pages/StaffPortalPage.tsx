@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { getLiveUsdToInrRate } from '../utils/currencyHelper';
 import {
   PageId,
   StaffPortalTab,
@@ -34,7 +35,7 @@ const parseAmountUSD = (usdVal: any, rawVal: any): number => {
   if (typeof usdVal === 'number' && !isNaN(usdVal)) return round2(usdVal);
   const raw = parseFloat(String(rawVal ?? '0')) || 0;
   if (raw <= 0) return 0;
-  return raw > 500 ? round2(raw / 86.85) : round2(raw);
+  return raw > 500 ? round2(raw / getLiveUsdToInrRate()) : round2(raw);
 };
 
 const EMPTY_STAFF_FALLBACK: StaffMember = {
@@ -219,7 +220,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
           const rawPayout = (() => {
             if (ord.staff_payout_price_usd != null) return Number(ord.staff_payout_price_usd);
             const raw = Number(ord.staff_payout_price ?? ord.payout_price ?? (ord.total_price ? Number(ord.total_price) * 0.8 : 0));
-            return raw > 500 ? Math.round((raw / 86.85) * 100) / 100 : Math.round(raw * 100) / 100;
+            return raw > 500 ? Math.round((raw / getLiveUsdToInrRate()) * 100) / 100 : Math.round(raw * 100) / 100;
           })();
 
           if (isFileEdit && fe) {
@@ -449,7 +450,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
               deadlineHours: ord.deadline_hours || 48,
               deadline: deadlineText,
               hoursRemaining: dynamicRemainingHours,
-              payoutAmount: Number(ord.staff_payout_price_usd ?? (ord.staff_payout_price ? (Number(ord.staff_payout_price) > 500 ? round2(Number(ord.staff_payout_price)/86.85) : round2(Number(ord.staff_payout_price))) : (total ? (total > 500 ? round2(total * 0.8 / 86.85) : round2(total * 0.8)) : 0))),
+              payoutAmount: Number(ord.staff_payout_price_usd ?? (ord.staff_payout_price ? (Number(ord.staff_payout_price) > 500 ? round2(Number(ord.staff_payout_price)/getLiveUsdToInrRate()) : round2(Number(ord.staff_payout_price))) : (total ? (total > 500 ? round2(total * 0.8 / getLiveUsdToInrRate()) : round2(total * 0.8)) : 0))),
               clientNotes: sanitizeOrderBriefForStaff(fe.description) || 'CAD File Modification',
               currentMilestone: currentMilestone,
               progressPercentage: progressPercentage,
@@ -479,7 +480,7 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
             deadlineHours: ord.deadline_hours || 48,
             deadline: deadlineText,
             hoursRemaining: dynamicRemainingHours,
-            payoutAmount: Number(ord.staff_payout_price_usd ?? (ord.staff_payout_price ? (Number(ord.staff_payout_price) > 500 ? round2(Number(ord.staff_payout_price)/86.85) : round2(Number(ord.staff_payout_price))) : (total ? (total > 500 ? round2(total * 0.8 / 86.85) : round2(total * 0.8)) : 0))),
+            payoutAmount: Number(ord.staff_payout_price_usd ?? (ord.staff_payout_price ? (Number(ord.staff_payout_price) > 500 ? round2(Number(ord.staff_payout_price)/getLiveUsdToInrRate()) : round2(Number(ord.staff_payout_price))) : (total ? (total > 500 ? round2(total * 0.8 / getLiveUsdToInrRate()) : round2(total * 0.8)) : 0))),
             clientNotes: sanitizeOrderBriefForStaff(req?.description) || 'Watertight 3D CAD design request.',
             currentMilestone: currentMilestone,
             progressPercentage: progressPercentage,

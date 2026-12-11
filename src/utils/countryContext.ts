@@ -10,7 +10,7 @@
 
 import { useState, useEffect } from 'react';
 import { Product } from '../types';
-import { formatINR } from './currencyHelper';
+import { formatINR, setLiveExchangeRates } from './currencyHelper';
 
 export interface CountryInfo {
   code: string;
@@ -53,7 +53,7 @@ export const FALLBACK_COUNTRIES: CountryInfo[] = [
 
 export const FALLBACK_RATES: Record<string, number> = {
   USD: 1.0,
-  INR: 86.85,
+  INR: 92.84,
   EUR: 0.93,
   GBP: 0.79,
   CAD: 1.38,
@@ -121,7 +121,7 @@ function getInitialCountryState(): CountryContextState {
   const match = FALLBACK_COUNTRIES.find((c) => c.code === initialCode) || FALLBACK_COUNTRIES[0];
   const cur = match.currency;
   const sym = match.symbol;
-  const rate = FALLBACK_RATES[cur] || (cur === 'INR' ? 86.85 : 1.0);
+  const rate = FALLBACK_RATES[cur] || (cur === 'INR' ? 92.84 : 1.0);
 
   return {
     country: match.code,
@@ -217,7 +217,9 @@ export async function initCountryContext(): Promise<void> {
       const finalCountry = (data.country || detectedCountry || 'IN').toUpperCase();
       const finalCurrency = finalCountry === 'IN' ? 'INR' : 'USD';
       const finalSymbol = finalCountry === 'IN' ? '₹' : '$';
-      const finalRate = finalCurrency === 'INR' ? (Number(data.exchange_rate) || 86.85) : 1.0;
+      const finalRate = finalCurrency === 'INR' ? (Number(data.exchange_rate) || 92.84) : 1.0;
+      const resolvedRates = data.exchange_rates || FALLBACK_RATES;
+      setLiveExchangeRates(resolvedRates);
       globalCountryState = {
         country: finalCountry,
         countryName: data.country_name || (finalCountry === 'IN' ? 'India' : 'United States'),
@@ -225,7 +227,7 @@ export async function initCountryContext(): Promise<void> {
         symbol: finalSymbol,
         flag: data.flag || (finalCountry === 'IN' ? '🇮🇳' : '🌐'),
         exchangeRate: finalRate,
-        rates: data.exchange_rates || FALLBACK_RATES,
+        rates: resolvedRates,
         supportedCountries: data.supported_countries || FALLBACK_COUNTRIES,
         isLoading: false,
       };
@@ -237,7 +239,19 @@ export async function initCountryContext(): Promise<void> {
     console.warn('[CountryContext] Backend context fetch notice:', err);
   }
 
-  // Fallback if network offline
+  // Fallback: fetch live market rates directly if backend context endpoint is unavailable
+  let liveFallbackRates: Record<string, number> = { ...FALLBACK_RATES };
+  try {
+    const erRes = await fetch('https://open.er-api.com/v6/latest/USD');
+    if (erRes.ok) {
+      const erData = await erRes.json();
+      if (erData?.result === 'success' && erData?.rates) {
+        liveFallbackRates = { ...FALLBACK_RATES, ...erData.rates };
+      }
+    }
+  } catch {}
+  setLiveExchangeRates(liveFallbackRates);
+
   const match = FALLBACK_COUNTRIES.find((c) => c.code === detectedCountry) || FALLBACK_COUNTRIES[0];
   const fallbackCurrency = match.code === 'IN' ? 'INR' : 'USD';
   const fallbackSymbol = match.code === 'IN' ? '₹' : '$';
@@ -248,7 +262,8 @@ export async function initCountryContext(): Promise<void> {
     currency: fallbackCurrency,
     symbol: fallbackSymbol,
     flag: match.flag,
-    exchangeRate: fallbackCurrency === 'INR' ? (FALLBACK_RATES.INR || 86.85) : 1.0,
+    rates: liveFallbackRates,
+    exchangeRate: fallbackCurrency === 'INR' ? (Number(liveFallbackRates.INR) || 92.84) : 1.0,
     isLoading: false,
   };
   localStorage.setItem('shiuli_customer_country', match.code);
@@ -270,7 +285,7 @@ export function setCustomerCountry(countryCode: string): void {
   const targetSymbol = code === 'IN' ? '₹' : '$';
   const targetFlag = matched ? matched.flag : '🌐';
   const targetName = matched ? matched.name : `Country (${code})`;
-  const targetRate = targetCurrency === 'INR' ? (globalCountryState.rates.INR || FALLBACK_RATES.INR || 86.85) : 1.0;
+  const targetRate = targetCurrency === 'INR' ? (globalCountryState.rates.INR || FALLBACK_RATES.INR || 92.84) : 1.0;
 
   globalCountryState = {
     ...globalCountryState,
@@ -362,7 +377,7 @@ export function resolveDisplayPrice(
   const currentCurrency = currentCountry === 'IN' ? 'INR' : 'USD';
   const currentSymbol = currentCountry === 'IN' ? '₹' : '$';
   const rates = forcedRates || globalCountryState.rates || FALLBACK_RATES;
-  const currentRate = currentCurrency === 'INR' ? (rates.INR || FALLBACK_RATES.INR || 86.85) : 1.0;
+  const currentRate = currentCurrency === 'INR' ? (rates.INR || FALLBACK_RATES.INR || 92.84) : 1.0;
 
   const isCommercial = licenseType === 'commercial';
   const commercialMarkup = 1.8; // +80%

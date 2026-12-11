@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../../services/api';
 import { appStore } from '../../services/store';
 import { StaffMember } from '../../types';
+import { getLiveUsdToInrRate } from '../../utils/currencyHelper';
 import {
   AdminCreateOrderModal,
   AdminEditCustomRequestModal,
@@ -73,7 +74,7 @@ const formatDualAdmin = (val: number | string | null | undefined): string => {
   const num = Number(val);
   if (isNaN(num)) return String(val);
   const usd = num;
-  const inr = Math.round(num * 86.85);
+  const inr = Math.round(num * getLiveUsdToInrRate());
   return `$${usd.toFixed(2)} USD (≈ ₹${inr.toLocaleString('en-IN')})`;
 };
 
@@ -583,13 +584,14 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
 
   const handleSendQuoteWhatsApp = () => {
     if (!activeReq) return;
-    const rawUsd = quoteInput !== '' ? Number(quoteInput) : previewUsd;
+    const rawUsd = quoteInput !== '' ? Number(quoteInput) : toUSD(activeReq.agreed_price || activeReq.estimated_price_shown || 0);
     if (!rawUsd || rawUsd <= 0) {
       alert('Please enter a quote price or ensure a quoted price exists before sending on WhatsApp.');
       return;
     }
-    const inrVal = Math.round(rawUsd * 86.85);
-    const advVal = (rawUsd * activeAdvPct) / 100;
+    const activeAdvPct = advancePctInput !== '' ? Math.min(100, Math.max(1, Number(advancePctInput) || defaultAdvancePct)) : defaultAdvancePct;
+    const inrVal = Math.round(rawUsd * getLiveUsdToInrRate());
+    const advVal = Math.round(rawUsd * (activeAdvPct / 100) * 100) / 100;
     const orderNo = activeReq.order?.id ? `ORD #${activeReq.order.id}` : `REQ #${activeReq.id}`;
     const title = activeReq.category_name || activeReq.title || 'Custom Jewellery CAD';
     const payUrl = `${window.location.origin}/account?tab=custom-orders&pay_req=${activeReq.id}`;
@@ -649,7 +651,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
       setRequests((prev) => prev.map((r) => (r.id === reqId ? updated : r)));
       setCashAmountInput('');
       setCashNoteInput('');
-      alert(`Cash payment of $${amt.toFixed(2)} USD (≈ ₹${Math.round(amt * 86.85).toLocaleString('en-IN')}) recorded and synced to Payments & Customer Dashboard.`);
+      alert(`Cash payment of $${amt.toFixed(2)} USD (≈ ₹${Math.round(amt * getLiveUsdToInrRate()).toLocaleString('en-IN')}) recorded and synced to Payments & Customer Dashboard.`);
     } catch (err: any) {
       alert(err?.message || 'Failed to record cash payment');
     } finally {
@@ -1803,7 +1805,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                   );
                   const finalUsd = toUSD(activeReq.agreed_price || activeReq.estimated_price_shown);
                   const advUsd = Math.round(finalUsd * (effAdv / 100) * 100) / 100;
-                  const advInr = Math.round(advUsd * 86.85);
+                  const advInr = Math.round(advUsd * getLiveUsdToInrRate());
                   const daysLeft = activeReq.days_remaining_to_expire ?? 30;
 
                   return (
@@ -1849,7 +1851,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                               <span className="absolute right-2 top-1 text-[11px] text-slate-400 font-bold">%</span>
                             </div>
                             <span className="text-[11px] text-[#6B7280] font-mono">
-                              = ${(finalUsd * ((Number(advancePctInput) || effAdv) / 100)).toFixed(2)} (≈ ₹{Math.round(finalUsd * ((Number(advancePctInput) || effAdv) / 100) * 86.85).toLocaleString('en-IN')})
+                              = ${(finalUsd * ((Number(advancePctInput) || effAdv) / 100)).toFixed(2)} (≈ ₹{Math.round(finalUsd * ((Number(advancePctInput) || effAdv) / 100) * getLiveUsdToInrRate()).toLocaleString('en-IN')})
                             </span>
                           </div>
                           <button
@@ -1886,7 +1888,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                             </div>
                             {cashAmountInput && Number(cashAmountInput) > 0 && (
                               <span className="text-[11px] font-mono font-bold text-emerald-800">
-                                ≈ ₹{Math.round(Number(cashAmountInput) * 86.85).toLocaleString('en-IN')}
+                                ≈ ₹{Math.round(Number(cashAmountInput) * getLiveUsdToInrRate()).toLocaleString('en-IN')}
                               </span>
                             )}
                             <input
@@ -1918,10 +1920,10 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                     : null;
                 const isClientOffer = latestMsg && latestMsg.sender_type === 'client';
                 const previewUsd = quoteInput !== '' ? Number(quoteInput) : toUSD(activeReq.agreed_price || activeReq.estimated_price_shown || 0);
-                const previewInr = Math.round(previewUsd * 86.85);
+                const previewInr = Math.round(previewUsd * getLiveUsdToInrRate());
                 const activeAdvPct = advancePctInput !== '' ? Number(advancePctInput) : defaultAdvancePct;
                 const previewAdvUsd = Math.round(previewUsd * (activeAdvPct / 100) * 100) / 100;
-                const previewAdvInr = Math.round(previewAdvUsd * 86.85);
+                const previewAdvInr = Math.round(previewAdvUsd * getLiveUsdToInrRate());
 
                 return (
                   <div className="bg-slate-50 border border-[#E8D7B7] p-3 rounded-xl space-y-2.5">
@@ -1969,7 +1971,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                             title="Live USD to INR equivalent shown to customer"
                           >
                             {quoteInput !== '' ? (
-                              <>≈ ₹{Math.round(Number(quoteInput) * 86.85).toLocaleString('en-IN')} INR</>
+                              <>≈ ₹{Math.round(Number(quoteInput) * getLiveUsdToInrRate()).toLocaleString('en-IN')} INR</>
                             ) : previewUsd > 0 ? (
                               <span className="text-slate-500">≈ ₹{previewInr.toLocaleString('en-IN')}</span>
                             ) : (

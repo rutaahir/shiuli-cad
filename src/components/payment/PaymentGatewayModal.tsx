@@ -130,12 +130,12 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
   const { currentCountry, exchangeRates } = useCustomerCountry();
   const customerCurrency = currentCountry?.currency || 'INR';
   const customerSymbol = currentCountry?.symbol || '₹';
-  const customerRate = exchangeRates[customerCurrency] || (customerCurrency === 'INR' ? 86.85 : 1.0);
+  const customerRate = exchangeRates[customerCurrency] || (customerCurrency === 'INR' ? (exchangeRates['INR'] || 92.84) : 1.0);
 
   // Currency amounts (Always Dollar-Based Atelier Pricing authoritatively)
   const isUSD = currency === 'USD';
   const rawAmount = typeof amount === 'number' ? amount : parseFloat(String(amount || 0));
-  const inrRate = exchangeRates['INR'] || 86.85;
+  const inrRate = exchangeRates['INR'] || 92.84;
   const amountUSD = currency === 'INR'
     ? Math.round((rawAmount / inrRate) * 100) / 100
     : (isNaN(rawAmount) ? 0 : rawAmount);

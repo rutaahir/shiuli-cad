@@ -6,9 +6,9 @@ from apps.custom_orders.models import Order
 from apps.custom_orders.services import release_order_to_pool, create_notification, send_channel_message
 from apps.payments.models import OrderPaymentStage
 
-logger = logging.getLogger(__name__)
+from apps.catalog.pricing_service import get_usd_to_inr_rate
 
-USD_TO_INR_RATE = Decimal('86.85')
+logger = logging.getLogger(__name__)
 
 def sync_file_edit_to_order_pool(file_edit):
     """
@@ -28,16 +28,16 @@ def sync_file_edit_to_order_pool(file_edit):
     raw_price = Decimal(str(file_edit.agreed_price or file_edit.quoted_price or file_edit.estimated_price_shown or '100.00'))
     is_usd = (file_edit.currency or 'USD').upper() == 'USD'
     
+    live_rate = Decimal(str(get_usd_to_inr_rate()))
     if is_usd:
-        inr_price = (raw_price * USD_TO_INR_RATE).quantize(Decimal('0.01'))
+        inr_price = (raw_price * live_rate).quantize(Decimal('0.01'))
         usd_price = raw_price.quantize(Decimal('0.01'))
     else:
         inr_price = raw_price.quantize(Decimal('0.01'))
-        usd_price = (raw_price / USD_TO_INR_RATE).quantize(Decimal('0.01'))
+        usd_price = (raw_price / live_rate).quantize(Decimal('0.01'))
 
     advance_amount = (inr_price * Decimal('0.10')).quantize(Decimal('0.01'))
-    preview_milestone_amount = (inr_price * Decimal('0.30')).quantize(Decimal('0.01'))
-    final_delivery_amount = inr_price - advance_amount - preview_milestone_amount
+    final_delivery_amount = inr_price - advance_amount
 
     if not order:
         order = Order.objects.create(
@@ -55,7 +55,7 @@ def sync_file_edit_to_order_pool(file_edit):
         file_edit.converted_order = order
         file_edit.save(update_fields=['converted_order'])
 
-        # Create 3-stage milestone schedule (10% / 30% / 60%)
+        # Create 2-stage milestone schedule (10% / 90%)
         OrderPaymentStage.objects.create(
             order=order,
             label="Booking Confirmation",
@@ -67,19 +67,10 @@ def sync_file_edit_to_order_pool(file_edit):
         )
         OrderPaymentStage.objects.create(
             order=order,
-            label="Modification Preview Milestone",
-            percentage=30.0,
-            amount=preview_milestone_amount,
-            order_index=1,
-            trigger_type="on_design_approval",
-            status=OrderPaymentStage.Status.LOCKED
-        )
-        OrderPaymentStage.objects.create(
-            order=order,
             label="Final CAD Delivery",
-            percentage=60.0,
+            percentage=90.0,
             amount=final_delivery_amount,
-            order_index=2,
+            order_index=1,
             trigger_type="on_final_delivery",
             status=OrderPaymentStage.Status.LOCKED
         )

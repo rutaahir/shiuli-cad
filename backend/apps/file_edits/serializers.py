@@ -32,18 +32,20 @@ class FileEditNegotiationMessageSerializer(serializers.ModelSerializer):
     def get_offered_price_usd(self, obj):
         if obj.offered_price is None:
             return None
+        from apps.catalog.pricing_service import get_usd_to_inr_rate
         val = float(obj.offered_price)
         if getattr(obj, 'currency', 'USD') == 'INR':
-            return round(val / 86.85, 2)
+            return round(val / get_usd_to_inr_rate(), 2)
         return round(val, 2)
 
     def get_offered_price_inr(self, obj):
         if obj.offered_price is None:
             return None
+        from apps.catalog.pricing_service import get_usd_to_inr_rate
         val = float(obj.offered_price)
         if getattr(obj, 'currency', 'USD') == 'INR':
             return int(round(val))
-        return int(round(val * 86.85))
+        return int(round(val * get_usd_to_inr_rate()))
 
 
 class FileEditRequestSerializer(serializers.ModelSerializer):
@@ -82,10 +84,12 @@ class FileEditRequestSerializer(serializers.ModelSerializer):
     def _to_usd_inr(self, val, currency):
         if val is None:
             return None, None
+        from apps.catalog.pricing_service import get_usd_to_inr_rate
+        rate = get_usd_to_inr_rate()
         f_val = float(val)
         if currency == 'INR':
-            return round(f_val / 86.85, 2), int(round(f_val))
-        return round(f_val, 2), int(round(f_val * 86.85))
+            return round(f_val / rate, 2), int(round(f_val))
+        return round(f_val, 2), int(round(f_val * rate))
 
     def get_quoted_price_usd(self, obj):
         return self._to_usd_inr(obj.quoted_price, obj.currency)[0]

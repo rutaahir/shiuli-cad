@@ -26,8 +26,13 @@ from .serializers import (
 )
 from .services import process_stage_payment_success
 
+from apps.catalog.pricing_service import get_usd_to_inr_rate
+
 User = get_user_model()
-USD_TO_INR_RATE = Decimal('86.85')
+
+
+def _live_usd_inr() -> Decimal:
+    return Decimal(str(get_usd_to_inr_rate()))
 
 
 def _get_or_create_wallet_and_credit(user):
@@ -252,19 +257,19 @@ def create_razorpay_credit_repayment_order(request):
     if currency == 'USD':
         repay_usd = req_amount
     elif currency == 'INR':
-        repay_usd = round(req_amount / USD_TO_INR_RATE, 2)
+        repay_usd = round(req_amount / _live_usd_inr(), 2)
     else:
         usd_val = request.data.get('amount_usd')
         if usd_val:
             repay_usd = Decimal(str(usd_val))
         else:
-            repay_usd = round(req_amount / USD_TO_INR_RATE, 2)
+            repay_usd = round(req_amount / _live_usd_inr(), 2)
 
     repay_usd = min(repay_usd, credit_account.used_credit)
     if repay_usd <= Decimal('0.00'):
         return Response({"error": "No outstanding credit debt to repay."}, status=status.HTTP_400_BAD_REQUEST)
 
-    amount_inr = round(repay_usd * USD_TO_INR_RATE, 2)
+    amount_inr = round(repay_usd * _live_usd_inr(), 2)
     amount_paise = int(round(float(amount_inr) * 100))
 
     key_id = getattr(settings, 'RAZORPAY_KEY_ID', '').strip()
@@ -376,7 +381,7 @@ def verify_razorpay_credit_repayment(request):
         else:
             amount_inr_raw = request.data.get('amount_inr')
             if amount_inr_raw:
-                repay_usd = round(Decimal(str(amount_inr_raw)) / USD_TO_INR_RATE, 2)
+                repay_usd = round(Decimal(str(amount_inr_raw)) / _live_usd_inr(), 2)
             else:
                 repay_usd = credit_account.used_credit
 
@@ -423,12 +428,12 @@ def create_razorpay_wallet_topup_order(request):
     if currency == 'USD':
         topup_usd = req_amount
     elif currency == 'INR':
-        topup_usd = round(req_amount / USD_TO_INR_RATE, 2)
+        topup_usd = round(req_amount / _live_usd_inr(), 2)
     else:
         usd_val = request.data.get('amount_usd')
-        topup_usd = Decimal(str(usd_val)) if usd_val else round(req_amount / USD_TO_INR_RATE, 2)
+        topup_usd = Decimal(str(usd_val)) if usd_val else round(req_amount / _live_usd_inr(), 2)
 
-    amount_inr = round(topup_usd * USD_TO_INR_RATE, 2)
+    amount_inr = round(topup_usd * _live_usd_inr(), 2)
     amount_paise = int(round(float(amount_inr) * 100))
 
     key_id = getattr(settings, 'RAZORPAY_KEY_ID', '').strip()
@@ -537,7 +542,7 @@ def verify_razorpay_wallet_topup(request):
         else:
             amount_inr_raw = request.data.get('amount_inr')
             if amount_inr_raw:
-                topup_usd = round(Decimal(str(amount_inr_raw)) / USD_TO_INR_RATE, 2)
+                topup_usd = round(Decimal(str(amount_inr_raw)) / _live_usd_inr(), 2)
             else:
                 topup_usd = Decimal('0.00')
 
@@ -764,7 +769,7 @@ def checkout_with_wallet(request):
         if stage.status == OrderPaymentStage.Status.PAID:
             return Response({"error": "This stage has already been paid."}, status=status.HTTP_400_BAD_REQUEST)
 
-        stage_usd = round(Decimal(str(stage.amount)) / USD_TO_INR_RATE, 2)
+        stage_usd = round(Decimal(str(stage.amount)) / _live_usd_inr(), 2)
         if wallet.balance < stage_usd:
             return Response({
                 "error": f"Insufficient wallet balance. Stage amount is ${stage_usd:.2f} USD, but your wallet has ${wallet.balance:.2f} USD.",
@@ -972,7 +977,7 @@ def checkout_with_credit(request):
         if stage.status == OrderPaymentStage.Status.PAID:
             return Response({"error": "This stage has already been paid."}, status=status.HTTP_400_BAD_REQUEST)
 
-        stage_usd = round(Decimal(str(stage.amount)) / USD_TO_INR_RATE, 2)
+        stage_usd = round(Decimal(str(stage.amount)) / _live_usd_inr(), 2)
         if credit_account.available_credit < stage_usd:
             return Response({
                 "error": f"Credit limit exceeded. Stage amount is ${stage_usd:.2f} USD, but available credit is ${credit_account.available_credit:.2f} USD.",

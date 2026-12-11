@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AvailableJob, StaffMember } from '../../types';
 import { sanitizeOrderBriefForStaff } from '../../utils/staffSanitizer';
+import { getLiveUsdToInrRate } from '../../utils/currencyHelper';
 import {
   Zap,
   Clock,
@@ -239,7 +240,7 @@ export const StaffJobPoolTab: React.FC<StaffJobPoolTabProps> = ({
                     </div>
                     <div className="text-right">
                       <span className="text-base font-mono font-bold text-[#F5E7A3] tracking-tight">
-                        {job.agreedPayout > 0 ? `$${(job.agreedPayout > 500 ? job.agreedPayout / 86.85 : job.agreedPayout).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '$—'}
+                        {job.agreedPayout > 0 ? `$${(job.agreedPayout > 500 ? job.agreedPayout / getLiveUsdToInrRate() : job.agreedPayout).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '$—'}
                       </span>
                     </div>
                   </div>
@@ -282,7 +283,7 @@ export const StaffJobPoolTab: React.FC<StaffJobPoolTabProps> = ({
                     ) : (
                       <>
                         <Zap className="w-4 h-4 fill-[#0B1330]" />
-                        <span>Accept This Job {job.agreedPayout > 0 ? `• $${(job.agreedPayout > 500 ? job.agreedPayout / 86.85 : job.agreedPayout).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ''}</span>
+                        <span>Accept This Job {job.agreedPayout > 0 ? `• $${(job.agreedPayout > 500 ? job.agreedPayout / getLiveUsdToInrRate() : job.agreedPayout).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ''}</span>
                       </>
                     )}
                   </button>
@@ -644,7 +645,7 @@ export const StaffJobPoolTab: React.FC<StaffJobPoolTabProps> = ({
                   <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" /> Net Modeller Payout
                 </span>
                 <span className="text-2xl font-mono font-extrabold text-[#F5E7A3] tracking-tight">
-                  {selectedJobDrawer.agreedPayout > 0 ? `$${(selectedJobDrawer.agreedPayout > 500 ? selectedJobDrawer.agreedPayout / 86.85 : selectedJobDrawer.agreedPayout).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '$—'}
+                  {selectedJobDrawer.agreedPayout > 0 ? `$${(selectedJobDrawer.agreedPayout > 500 ? selectedJobDrawer.agreedPayout / getLiveUsdToInrRate() : selectedJobDrawer.agreedPayout).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '$—'}
                 </span>
                 <span className="text-[10px] text-slate-400 font-mono block">
                   {selectedJobDrawer.deadlineHours || 48}h SLA Turnaround

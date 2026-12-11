@@ -28,11 +28,12 @@ class OrderPaymentStageSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'order', 'amount', 'paid_at']
 
     def get_amount_usd(self, obj):
+        from apps.catalog.pricing_service import get_usd_to_inr_rate
         amt = float(obj.amount or 0)
         order = getattr(obj, 'order', None)
         if (order and getattr(order, 'currency', 'INR') == 'USD') or amt <= 500:
             return round(amt, 2)
-        return round(amt / 86.85, 2)
+        return round(amt / get_usd_to_inr_rate(), 2)
 
 
 class PaymentSerializer(serializers.ModelSerializer):
@@ -80,7 +81,7 @@ class SettlementSerializer(serializers.ModelSerializer):
         curr = getattr(order, 'currency', None) if order else None
         if curr == 'USD' or f_val <= 500:
             return round(f_val, 2)
-        rate = float(getattr(order, 'exchange_rate', None) or 86.85) if order else 86.85
+        rate = float(getattr(order, 'exchange_rate', None) or get_usd_to_inr_rate()) if order else get_usd_to_inr_rate()
         return round(f_val / rate, 2)
 
     def get_amount_usd(self, obj):

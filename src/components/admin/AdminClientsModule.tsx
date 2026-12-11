@@ -28,8 +28,6 @@ interface ClientCRMRecord {
   history?: ClientOrderHistory[];
 }
 
-const USD_RATE = 86.85;
-
 const toUSDNumber = (amt: number): number => {
   if (!amt || isNaN(amt)) return 0;
   return typeof amt === 'number' ? amt : parseFloat(String(amt)) || 0;

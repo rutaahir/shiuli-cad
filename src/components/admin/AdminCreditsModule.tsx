@@ -38,11 +38,11 @@ import {
   AdminCreditMetrics
 } from '../../types';
 import { useCustomerCountry } from '../../utils/countryContext';
-import { CURRENCY_SYMBOLS } from '../../utils/currencyHelper';
+import { CURRENCY_SYMBOLS, getLiveUsdToInrRate } from '../../utils/currencyHelper';
 
 export const AdminCreditsModule: React.FC = () => {
   const { exchangeRates } = useCustomerCountry();
-  const inrRate = exchangeRates['INR'] || 86.85;
+  const inrRate = exchangeRates['INR'] || getLiveUsdToInrRate();
   const [loading, setLoading] = useState<boolean>(true);
   const [metrics, setMetrics] = useState<AdminCreditMetrics>({
     total_wallet_float: 0,
@@ -911,7 +911,7 @@ export const AdminCreditsModule: React.FC = () => {
                 <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 mt-2 flex items-center justify-between">
                   <span>Customer Views in Country Currency:</span>
                   <strong className="font-mono text-blue-950 font-bold">
-                    ≈ ₹{Math.round(Number(limitInput || 0) * 86.85).toLocaleString('en-IN')} INR
+                    ≈ ₹{Math.round(Number(limitInput || 0) * inrRate).toLocaleString('en-IN')} INR
                   </strong>
                 </div>
 
@@ -1167,7 +1167,7 @@ export const AdminCreditsModule: React.FC = () => {
                 <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 mt-2 flex items-center justify-between">
                   <span>Customer Views Converted Float:</span>
                   <strong className="font-mono text-emerald-950 font-bold">
-                    ≈ ₹{Math.round(Number(walletAmountInput || 0) * 86.85).toLocaleString('en-IN')} INR
+                    ≈ ₹{Math.round(Number(walletAmountInput || 0) * inrRate).toLocaleString('en-IN')} INR
                   </strong>
                 </div>
               </div>

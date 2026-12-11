@@ -87,7 +87,7 @@ COUNTRIES_DATA: Dict[str, Dict[str, str]] = {
 
 FALLBACK_EXCHANGE_RATES: Dict[str, float] = {
     "USD": 1.0,
-    "INR": 86.85,
+    "INR": 92.84,
     "EUR": 0.93,
     "GBP": 0.79,
     "CAD": 1.38,
@@ -134,7 +134,7 @@ FALLBACK_EXCHANGE_RATES: Dict[str, float] = {
 _RATES_CACHE: Dict[str, Any] = {
     "rates": FALLBACK_EXCHANGE_RATES.copy(),
     "last_fetched": 0,
-    "ttl_seconds": 43200,  # 12 hours
+    "ttl_seconds": 3600,  # 1 hour
 }
 
 
@@ -175,6 +175,11 @@ def get_exchange_rate(currency: str) -> float:
     """Returns exchange rate from USD to target currency."""
     rates = get_latest_exchange_rates()
     return rates.get(currency.upper(), FALLBACK_EXCHANGE_RATES.get(currency.upper(), 1.0))
+
+
+def get_usd_to_inr_rate() -> float:
+    """Single authoritative live USD -> INR rate across the entire backend."""
+    return float(get_exchange_rate("INR"))
 
 
 # ─── 3. Country Information Helpers ──────────────────────────────────────────

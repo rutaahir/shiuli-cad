@@ -72,14 +72,16 @@ def format_dual_currency(amount, currency='USD'):
     if amount is None:
         return 'N/A'
     try:
+        from apps.catalog.pricing_service import get_usd_to_inr_rate
+        rate = get_usd_to_inr_rate()
         val = float(amount)
         if currency == 'INR':
             inr = int(round(val))
-            usd = round(val / 86.85, 2)
+            usd = round(val / rate, 2)
             return f"₹{inr:,} (≈ ${usd:.2f} USD)"
         else:
             usd = round(val, 2)
-            inr = int(round(val * 86.85))
+            inr = int(round(val * rate))
             return f"${usd:.2f} USD (≈ ₹{inr:,})"
     except Exception:
         return str(amount)

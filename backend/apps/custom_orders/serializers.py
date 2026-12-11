@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from apps.accounts.serializers import UserSerializer
 from apps.catalog.serializers import ProductListSerializer, CategorySerializer
+from apps.catalog.pricing_service import get_usd_to_inr_rate
 from apps.file_edits.models import FileEditRequest
 from .models import (
     CustomRequest,
@@ -155,7 +156,7 @@ class NegotiationMessageSerializer(serializers.ModelSerializer):
     def get_offered_price_inr(self, obj):
         if obj.offered_price is None:
             return None
-        return int(round(float(obj.offered_price) * 86.85))
+        return int(round(float(obj.offered_price) * get_usd_to_inr_rate()))
 
 
 from apps.payments.serializers import OrderPaymentStageSerializer
@@ -377,7 +378,7 @@ class CustomRequestSerializer(serializers.ModelSerializer):
         if val is None:
             return None, None
         f_val = float(val)
-        return round(f_val, 2), int(round(f_val * 86.85))
+        return round(f_val, 2), int(round(f_val * get_usd_to_inr_rate()))
 
     def get_agreed_price_usd(self, obj):
         return self._to_usd_inr(obj.agreed_price)[0]
@@ -913,7 +914,7 @@ class OrderCustomRequestSummarySerializer(serializers.ModelSerializer):
         if val is None:
             return None, None
         f_val = float(val)
-        return round(f_val, 2), int(round(f_val * 86.85))
+        return round(f_val, 2), int(round(f_val * get_usd_to_inr_rate()))
 
     def get_agreed_price_usd(self, obj):
         return self._to_usd_inr(obj.agreed_price)[0]
@@ -1023,7 +1024,7 @@ class StaffCustomRequestSerializer(serializers.ModelSerializer):
         if val is None:
             return None, None
         f_val = float(val)
-        return round(f_val, 2), int(round(f_val * 86.85))
+        return round(f_val, 2), int(round(f_val * get_usd_to_inr_rate()))
 
     def get_agreed_price_usd(self, obj):
         return self._to_usd_inr(obj.agreed_price)[0]
@@ -1309,7 +1310,7 @@ class StaffOrderSerializer(serializers.ModelSerializer):
         # If raw is <= 500 or curr is 'USD', this is already in USD!
         if curr == 'USD' or raw <= 500:
             return round(raw, 2)
-        return round(raw / 86.85, 2)
+        return round(raw / get_usd_to_inr_rate(), 2)
 
     def get_staff_payout_price_usd(self, obj):
         return self.get_staff_payout_price(obj)
@@ -1373,7 +1374,7 @@ class AdminOrderSerializer(serializers.ModelSerializer):
         curr = getattr(obj, 'currency', 'INR') or 'INR'
         if curr == 'USD' or f_val <= 500:
             return round(f_val, 2)
-        return round(f_val / 86.85, 2)
+        return round(f_val / get_usd_to_inr_rate(), 2)
 
     def get_total_price_usd(self, obj):
         return self._convert_to_usd(obj.total_price, obj)
@@ -1488,7 +1489,7 @@ class ClientOrderSerializer(serializers.ModelSerializer):
     def get_total_price_usd(self, obj):
         curr = getattr(obj, 'currency', 'INR') or 'INR'
         amt = float(obj.total_price or 0)
-        return round(amt if (curr == 'USD' or amt <= 500) else amt / 86.85, 2)
+        return round(amt if (curr == 'USD' or amt <= 500) else amt / get_usd_to_inr_rate(), 2)
 
     def get_is_file_edit(self, obj):
         return obj.order_type == Order.OrderType.FILE_EDIT or bool(obj.file_edit_request_id or getattr(obj, 'file_edit_source', None))

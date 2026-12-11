@@ -149,7 +149,7 @@ export const ClientWalletCreditTab: React.FC<ClientWalletCreditTabProps> = () =>
   const { currentCountry, exchangeRates } = useCustomerCountry();
   const customerCurrency = currentCountry?.currency || 'INR';
   const customerSymbol = currentCountry?.symbol || '₹';
-  const customerRate = exchangeRates[customerCurrency] || (customerCurrency === 'INR' ? 86.85 : 1.0);
+  const customerRate = exchangeRates[customerCurrency] || (customerCurrency === 'INR' ? (exchangeRates['INR'] || 92.84) : 1.0);
 
   const fetchWalletAndCredit = async () => {
     setLoading(true);

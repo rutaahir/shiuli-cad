@@ -104,7 +104,8 @@ def _compute_product_sales_earned_usd(obj):
             else:
                 price_paid = float(p.price_paid or 0.0)
                 curr = (getattr(p, 'currency', 'USD') or 'USD').upper()
-                rate = float(getattr(p, 'exchange_rate', None) or 86.85)
+                from apps.catalog.pricing_service import get_usd_to_inr_rate
+                rate = float(getattr(p, 'exchange_rate', None) or get_usd_to_inr_rate())
                 if price_paid > 0:
                     val = round(price_paid / rate, 2) if (curr == 'INR' or price_paid > 500) else price_paid
                 else:

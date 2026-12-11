@@ -43,20 +43,20 @@ import {
   requestDesktopNotificationPermission 
 } from '../../utils/negotiationNotificationHelper';
 import { getCancellationInfo, getAdminStatusLabel } from '../../utils/adminStatusHelper';
-
-export const USD_TO_INR_RATE = 86.85;
+import { getLiveUsdToInrRate } from '../../utils/currencyHelper';
 
 export const formatDualCurrency = (amount: number | string | null | undefined, currency: string = 'USD') => {
   if (amount == null || amount === '') return '—';
   const val = Number(amount);
   if (isNaN(val)) return String(amount);
+  const liveRate = getLiveUsdToInrRate();
   if (currency.toUpperCase() === 'INR') {
     const inr = Math.round(val);
-    const usd = (val / USD_TO_INR_RATE).toFixed(2);
+    const usd = (val / liveRate).toFixed(2);
     return `₹${inr.toLocaleString('en-IN')} (≈ $${usd} USD)`;
   } else {
     const usd = val.toFixed(2);
-    const inr = Math.round(val * USD_TO_INR_RATE);
+    const inr = Math.round(val * liveRate);
     return `$${usd} USD (≈ ₹${inr.toLocaleString('en-IN')})`;
   }
 };
@@ -1207,7 +1207,7 @@ export const AdminFileEditsModule: React.FC = () => {
                 {negotiatePriceInput && !isNaN(parseFloat(negotiatePriceInput)) && parseFloat(negotiatePriceInput) > 0 && (
                   <div className="text-[11px] font-mono text-slate-600 flex items-center justify-between px-1">
                     <span>Preview: <strong>{formatDualCurrency(parseFloat(negotiatePriceInput), negotiateCurrency)}</strong></span>
-                    <span className="text-[10px] text-slate-400">1 USD = ₹86.85</span>
+                    <span className="text-[10px] text-slate-400">1 USD = ₹{getLiveUsdToInrRate().toFixed(2)}</span>
                   </div>
                 )}
                 <div className="flex justify-end">
@@ -1358,10 +1358,10 @@ export const AdminFileEditsModule: React.FC = () => {
                               <span className="text-slate-600 font-sans text-[10px] font-bold uppercase">Converted:</span>
                               <span className="font-bold text-blue-950">
                                 {quoteCurrency === 'USD'
-                                  ? `≈ ₹${Math.round(parseFloat(quotePriceInput) * USD_TO_INR_RATE).toLocaleString('en-IN')} INR`
-                                  : `≈ $${(parseFloat(quotePriceInput) / USD_TO_INR_RATE).toFixed(2)} USD`}
+                                  ? `≈ ₹${Math.round(parseFloat(quotePriceInput) * getLiveUsdToInrRate()).toLocaleString('en-IN')} INR`
+                                  : `≈ $${(parseFloat(quotePriceInput) / getLiveUsdToInrRate()).toFixed(2)} USD`}
                               </span>
-                              <span className="text-[10px] text-slate-400 font-sans">(1 USD = ₹86.85)</span>
+                              <span className="text-[10px] text-slate-400 font-sans">(1 USD = ₹{getLiveUsdToInrRate().toFixed(2)})</span>
                             </div>
                           )}
                         </div>
@@ -1398,8 +1398,9 @@ export const AdminFileEditsModule: React.FC = () => {
                             alert('Please enter a quote price first.');
                             return;
                           }
-                          const usdVal = quoteCurrency === 'USD' ? rawVal : rawVal / USD_TO_INR_RATE;
-                          const inrVal = Math.round(usdVal * USD_TO_INR_RATE);
+                          const liveRate = getLiveUsdToInrRate();
+                          const usdVal = quoteCurrency === 'USD' ? rawVal : rawVal / liveRate;
+                          const inrVal = Math.round(usdVal * liveRate);
                           const orderNo = selectedReq.order?.id ? `ORD #${selectedReq.order.id}` : `EDIT #${selectedReq.id}`;
                           const title = selectedReq.original_file_name || `CAD Modification #${selectedReq.id}`;
                           const payUrl = `${window.location.origin}/account?tab=custom-orders&pay_edit=${selectedReq.id}`;

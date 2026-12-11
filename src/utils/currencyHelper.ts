@@ -11,11 +11,13 @@
  *    - Customers see local currency with USD reference ($ USD).
  */
 
-export const USD_TO_INR_RATE = 86.85;
+import { useEffect, useState } from 'react';
+
+export const USD_TO_INR_RATE = 92.84;
 
 export const DEFAULT_EXCHANGE_RATES: Record<string, number> = {
   USD: 1.0,
-  INR: 86.85,
+  INR: 92.84,
   EUR: 0.93,
   GBP: 0.79,
   CAD: 1.38,
@@ -59,6 +61,61 @@ export const CURRENCY_SYMBOLS: Record<string, string> = {
   PHP: '₱',
 };
 
+// ─── Central Live Exchange Rate Store (synced from backend/market API) ────────
+let liveExchangeRates: Record<string, number> = { ...DEFAULT_EXCHANGE_RATES };
+const rateListeners = new Set<() => void>();
+
+export function setLiveExchangeRates(rates: Record<string, number> | null | undefined): void {
+  if (!rates || typeof rates !== 'object') return;
+  const merged: Record<string, number> = { ...liveExchangeRates };
+  let changed = false;
+  for (const [code, val] of Object.entries(rates)) {
+    const num = Number(val);
+    if (!isNaN(num) && num > 0) {
+      const upper = code.toUpperCase();
+      if (merged[upper] !== num) {
+        merged[upper] = num;
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    liveExchangeRates = merged;
+    rateListeners.forEach((fn) => {
+      try {
+        fn();
+      } catch {}
+    });
+  }
+}
+
+export function getLiveExchangeRates(): Record<string, number> {
+  return liveExchangeRates;
+}
+
+export function getLiveUsdToInrRate(): number {
+  const rate = Number(liveExchangeRates.INR);
+  return !isNaN(rate) && rate > 0 ? rate : USD_TO_INR_RATE;
+}
+
+export function subscribeLiveRates(listener: () => void): () => void {
+  rateListeners.add(listener);
+  return () => {
+    rateListeners.delete(listener);
+  };
+}
+
+export function useLiveUsdToInrRate(): number {
+  const [rate, setRate] = useState<number>(() => getLiveUsdToInrRate());
+  useEffect(() => {
+    setRate(getLiveUsdToInrRate());
+    return subscribeLiveRates(() => {
+      setRate(getLiveUsdToInrRate());
+    });
+  }, []);
+  return rate;
+}
+
 /**
  * Converts an INR amount to clean USD amount rounded to 2 decimals.
  */
@@ -66,7 +123,7 @@ export function convertInrToUsd(inrVal: number | string | undefined | null): num
   if (inrVal === undefined || inrVal === null || inrVal === '') return 0;
   const num = typeof inrVal === 'string' ? parseFloat(inrVal) : Number(inrVal);
   if (isNaN(num) || num <= 0) return 0;
-  return Math.round((num / USD_TO_INR_RATE) * 100) / 100;
+  return Math.round((num / getLiveUsdToInrRate()) * 100) / 100;
 }
 
 /**
@@ -76,7 +133,7 @@ export function formatUSD(val: number | string | undefined | null, isAlreadyUsd:
   if (val === undefined || val === null || val === '') return '$0.00';
   const num = typeof val === 'string' ? parseFloat(val) : Number(val);
   if (isNaN(num) || num <= 0) return '$0.00';
-  const usd = isAlreadyUsd ? num : num / USD_TO_INR_RATE;
+  const usd = isAlreadyUsd ? num : num / getLiveUsdToInrRate();
   return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
@@ -126,7 +183,7 @@ export function convertUsdToCustomer(
   const cleanUsd = isNaN(usd) ? 0 : Math.max(0, usd);
   const cur = (currencyCode || 'INR').toUpperCase();
   const sym = CURRENCY_SYMBOLS[cur] || '$';
-  const rate = customRate || DEFAULT_EXCHANGE_RATES[cur] || 1.0;
+  const rate = customRate || liveExchangeRates[cur] || DEFAULT_EXCHANGE_RATES[cur] || 1.0;
 
   const rawConverted = cleanUsd * rate;
   const finalAmount = Math.round(rawConverted * 100) / 100;
@@ -162,7 +219,7 @@ export function convertCustomerToUsd(
   const localNum = typeof customerVal === 'string' ? parseFloat(customerVal) : Number(customerVal || 0);
   const cleanLocal = isNaN(localNum) ? 0 : Math.max(0, localNum);
   const cur = (currencyCode || 'INR').toUpperCase();
-  const rate = customRate || DEFAULT_EXCHANGE_RATES[cur] || 1.0;
+  const rate = customRate || liveExchangeRates[cur] || DEFAULT_EXCHANGE_RATES[cur] || 1.0;
 
   const usd = rate > 0 ? Math.round((cleanLocal / rate) * 100) / 100 : 0;
   return {
@@ -194,11 +251,12 @@ export function formatAdminWithCustomerPreview(
 /**
  * Explicitly converts a USD price into integer INR amount if needed.
  */
-export function convertUsdToInr(usdVal: number | string | undefined | null, rate: number = USD_TO_INR_RATE): number {
+export function convertUsdToInr(usdVal: number | string | undefined | null, rate?: number): number {
   if (usdVal === undefined || usdVal === null || usdVal === '') return 0;
   const num = typeof usdVal === 'string' ? parseFloat(usdVal) : Number(usdVal);
   if (isNaN(num) || num <= 0) return 0;
-  return Math.round(num * rate);
+  const activeRate = rate && rate > 0 ? rate : getLiveUsdToInrRate();
+  return Math.round(num * activeRate);
 }
 
 /**
@@ -208,7 +266,7 @@ export function formatINR(val: number | string | undefined | null, isAlreadyInr:
   if (val === undefined || val === null || val === '') return '₹0.00';
   const num = typeof val === 'string' ? parseFloat(val) : Number(val);
   if (isNaN(num) || num <= 0) return '₹0.00';
-  const inr = isAlreadyInr ? num : (num * USD_TO_INR_RATE);
+  const inr = isAlreadyInr ? num : (num * getLiveUsdToInrRate());
   return `₹${inr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 

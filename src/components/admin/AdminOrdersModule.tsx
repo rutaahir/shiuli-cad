@@ -47,7 +47,7 @@ interface AdminOrdersModuleProps {
   staffList: StaffMember[];
 }
 
-const USD_TO_INR_RATE = 86.85;
+import { getLiveUsdToInrRate } from '../../utils/currencyHelper';
 
 const round2 = (num: number): number => Math.round(num * 100) / 100;
 
@@ -57,7 +57,7 @@ export const resolveOrderUSD = (val: number | string | undefined | null, currenc
   if (isNaN(num) || num <= 0) return 0;
   if (currency === 'USD' || num <= 500) return round2(num);
   // Default entered amounts (e.g. 5000, 2500, 58555) were entered in INR -> convert to USD
-  return round2(num / USD_TO_INR_RATE);
+  return round2(num / getLiveUsdToInrRate());
 };
 
 export const formatUSD = (val: number | string | undefined | null, isAlreadyUSD: boolean = false, currency?: string): string => {
@@ -1651,7 +1651,7 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({ staffList 
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-mono font-bold uppercase text-[#C9A227] flex items-center gap-1.5">
                     <DollarSign className="w-4 h-4 text-[#C9A227]" />
-                    <span>Customer Milestone Part-Payment Schedule (10/30/60)</span>
+                    <span>Customer Milestone Part-Payment Schedule</span>
                   </span>
                   <span className={`text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full ${
                     selectedOrderDrawer.is_fully_paid

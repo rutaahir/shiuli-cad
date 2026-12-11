@@ -50,30 +50,7 @@ def compute_payment_stage_splits(total_price, advance_pct=None, custom_request=N
 
     rem_pct = round(100.0 - adv_pct, 2)
     adv_amt = round(total * (adv_pct / 100.0), 2)
-
-    if rem_pct <= 30.0:
-        final_amt = round(max(0.0, total - adv_amt), 2)
-        return [
-            {
-                "label": "Booking Confirmation",
-                "percentage": adv_pct,
-                "amount": adv_amt,
-                "order_index": 0,
-                "trigger_type": "immediate",
-            },
-            {
-                "label": "Final CAD Delivery",
-                "percentage": rem_pct,
-                "amount": final_amt,
-                "order_index": 1,
-                "trigger_type": "on_final_delivery",
-            },
-        ]
-
-    mid_pct = 30.0 if rem_pct >= 60.0 else round(rem_pct / 2.0, 2)
-    final_pct = round(rem_pct - mid_pct, 2)
-    mid_amt = round(total * (mid_pct / 100.0), 2)
-    final_amt = round(max(0.0, total - adv_amt - mid_amt), 2)
+    final_amt = round(max(0.0, total - adv_amt), 2)
 
     return [
         {
@@ -84,17 +61,10 @@ def compute_payment_stage_splits(total_price, advance_pct=None, custom_request=N
             "trigger_type": "immediate",
         },
         {
-            "label": "Design Approval Milestone",
-            "percentage": mid_pct,
-            "amount": mid_amt,
-            "order_index": 1,
-            "trigger_type": "on_design_approval",
-        },
-        {
             "label": "Final CAD Delivery",
-            "percentage": final_pct,
+            "percentage": rem_pct,
             "amount": final_amt,
-            "order_index": 2,
+            "order_index": 1,
             "trigger_type": "on_final_delivery",
         },
     ]
@@ -109,11 +79,10 @@ def attach_payment_plan_to_order(order, template=None):
     if not template:
         template = PaymentPlanTemplate.objects.filter(is_default=True).first()
         if not template:
-            # Fallback inline creation
-            template = PaymentPlanTemplate.objects.create(name="Standard 10/30/60", is_default=True)
-            PaymentPlanTemplateStage.objects.create(template=template, label="Booking Confirmation", percentage=10.00, order_index=0, trigger_type="immediate")
-            PaymentPlanTemplateStage.objects.create(template=template, label="Design Approval Milestone", percentage=30.00, order_index=1, trigger_type="on_design_approval")
-            PaymentPlanTemplateStage.objects.create(template=template, label="Final Delivery", percentage=60.00, order_index=2, trigger_type="on_final_delivery")
+            # Fallback inline creation (2-part split)
+            template = PaymentPlanTemplate.objects.create(name="Standard 20/80", is_default=True)
+            PaymentPlanTemplateStage.objects.create(template=template, label="Booking Confirmation", percentage=20.00, order_index=0, trigger_type="immediate")
+            PaymentPlanTemplateStage.objects.create(template=template, label="Final CAD Delivery", percentage=80.00, order_index=1, trigger_type="on_final_delivery")
 
     stages = list(template.stages.all().order_index_by() if hasattr(template.stages.all(), 'order_index_by') else template.stages.all())
     

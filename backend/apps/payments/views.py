@@ -18,8 +18,9 @@ from .models import Payment, Settlement, PaymentPlanTemplate, OrderPaymentStage,
 from .serializers import PaymentSerializer, SettlementSerializer, PaymentPlanTemplateSerializer, OrderPaymentStageSerializer
 from .services import get_payment_gateway, process_stage_payment_success, process_full_order_payment_success
 
+from apps.catalog.pricing_service import get_usd_to_inr_rate
+
 logger = logging.getLogger(__name__)
-USD_TO_INR_RATE = 86.85
 
 def _to_usd_str(val, currency=None):
     if not val:
@@ -28,7 +29,7 @@ def _to_usd_str(val, currency=None):
         f_val = float(val)
         if currency == 'USD' or f_val <= 500:
             return f"${f_val:,.2f}"
-        usd = round(f_val / USD_TO_INR_RATE, 2)
+        usd = round(f_val / get_usd_to_inr_rate(), 2)
         return f"${usd:,.2f}"
     except Exception:
         return "$0.00"

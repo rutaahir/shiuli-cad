@@ -98,6 +98,9 @@ class StaffViewSet(viewsets.ModelViewSet):
         from django.utils import timezone as dj_tz
         now = dj_tz.now()
 
+        from apps.catalog.pricing_service import get_usd_to_inr_rate
+        live_inr_rate = get_usd_to_inr_rate()
+
         def _ord_usd(v, ord_ref=None):
             if v is None:
                 return 0.0
@@ -107,7 +110,7 @@ class StaffViewSet(viewsets.ModelViewSet):
             curr = getattr(ord_ref, 'currency', None) if ord_ref else None
             if curr == 'USD' or f <= 500:
                 return round(f, 2)
-            rate = float(getattr(ord_ref, 'exchange_rate', None) or 86.85) if ord_ref else 86.85
+            rate = float(getattr(ord_ref, 'exchange_rate', None) or live_inr_rate) if ord_ref else live_inr_rate
             return round(f / rate, 2)
 
         lifetime_earnings_usd = 0.0
@@ -143,7 +146,7 @@ class StaffViewSet(viewsets.ModelViewSet):
             else:
                 p_paid = float(pur.price_paid or 0)
                 p_curr = (pur.currency or 'USD').upper()
-                p_rate = float(pur.exchange_rate or 86.85)
+                p_rate = float(pur.exchange_rate or live_inr_rate)
                 gross_usd = round(p_paid / p_rate, 2) if (p_curr == 'INR' or p_paid > 500) else p_paid
             comm_pct = float(pur.product.commission_rate if (pur.product and pur.product.commission_rate is not None) else 20.0)
             earned_usd = round(gross_usd * max(0.0, (100.0 - comm_pct) / 100.0), 2)

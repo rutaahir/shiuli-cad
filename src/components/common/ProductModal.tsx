@@ -1099,7 +1099,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                           <Globe className="w-3 h-3 text-[#B88732]" /> Live Customer Storefront Preview:
                         </span>
                         <div className="font-mono text-[10px] text-slate-700 flex flex-wrap gap-x-2">
-                          <span>🇮🇳 India: <strong>₹{Math.round(numericPrice * 86.85).toLocaleString('en-IN')}</strong></span>
+                          <span>🇮🇳 India: <strong>₹{Math.round(numericPrice * 92.84).toLocaleString('en-IN')}</strong></span>
                           <span>•</span>
                           <span>🇬🇧 UK: <strong>£{(numericPrice * 0.79).toFixed(2)}</strong></span>
                           <span>•</span>

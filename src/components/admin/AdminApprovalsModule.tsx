@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { DesignApproval } from '../../types';
+import { getLiveUsdToInrRate } from '../../utils/currencyHelper';
 import {
   CheckCircle2,
   XCircle,
@@ -37,7 +38,7 @@ const formatApprovalPrice = (val: number | string | null | undefined): string =>
   if (val == null || val === '') return '0.00';
   const num = typeof val === 'number' ? val : parseFloat(String(val));
   if (isNaN(num) || num <= 0) return '0.00';
-  const usd = num > 500 ? num / 86.85 : num;
+  const usd = num > 500 ? num / getLiveUsdToInrRate() : num;
   return usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
@@ -188,7 +189,7 @@ export const AdminApprovalsModule: React.FC = () => {
               thumbnail: ord.preview_image || req.sketches?.[0]?.image_url || req.sketches?.[0]?.image || 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&q=80&w=600',
               status: isRevision ? 'revision' : isPendingReview ? 'pending' : isApproved ? 'approved' : 'rejected',
               fileFormats: ['3DM', 'STL', 'Render'],
-              suggestedPrice: rawPrice > 0 ? (rawPrice > 500 ? rawPrice / 86.85 : rawPrice) : 250,
+              suggestedPrice: rawPrice > 0 ? (rawPrice > 500 ? rawPrice / getLiveUsdToInrRate() : rawPrice) : 250,
               specs: {
                 metalWeight18k: orderMetal,
                 diamondCount: orderStones,

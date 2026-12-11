@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 from apps.core.permissions import IsClient, IsStaff, IsAdmin, IsStaffOrAdmin
 from apps.accounts.models import User
+from apps.catalog.pricing_service import get_usd_to_inr_rate
 from apps.staff_management.models import PlatformSettings
 from apps.payments.models import OrderPaymentStage
 from .models import (
@@ -333,7 +334,7 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
 
         f_price = float(price)
         usd_val = round(f_price, 2)
-        inr_val = int(round(f_price * 86.85))
+        inr_val = int(round(f_price * get_usd_to_inr_rate()))
 
         eff_adv = custom_req.get_effective_advance_percentage()
         disp = f"${usd_val:.2f} USD (≈ ₹{inr_val:,})"
@@ -397,7 +398,7 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
             disp_counter = ""
             if counter_price:
                 f_c = float(counter_price)
-                disp_counter = f"${round(f_c, 2):.2f} USD (≈ ₹{int(round(f_c * 86.85)):,})"
+                disp_counter = f"${round(f_c, 2):.2f} USD (≈ ₹{int(round(f_c * get_usd_to_inr_rate())):,})"
             create_notification(
                 recipient=recipient,
                 title="New Negotiation Counter-Offer",
@@ -495,7 +496,7 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
             else:
                 order_obj.save(update_fields=['advance_paid', 'balance_paid'])
 
-            inr_approx = int(round(float(cash_amount) * 86.85))
+            inr_approx = int(round(float(cash_amount) * get_usd_to_inr_rate()))
             OrderMilestone.objects.create(
                 order=order_obj,
                 stage=f"Cash payment recorded by Admin: ${float(cash_amount):.2f} USD (≈ ₹{inr_approx:,})" + (f" • {note}" if note else "")
@@ -588,7 +589,7 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
                 total_price=total_price,
                 currency=order_currency,
                 original_price_usd=orig_price_usd,
-                exchange_rate=86.85,
+                exchange_rate=get_usd_to_inr_rate(),
                 admin_commission_percentage=comm_pct,
                 staff_payout_price=payout_price,
                 advance_amount=advance_amount,
@@ -612,7 +613,7 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
                 order.total_price = total_price
                 order.currency = order_currency
                 order.original_price_usd = orig_price_usd
-                order.exchange_rate = 86.85
+                order.exchange_rate = get_usd_to_inr_rate()
                 order.admin_commission_percentage = comm_pct
                 order.staff_payout_price = payout_price
                 order.advance_amount = advance_amount
@@ -1126,7 +1127,7 @@ class OrderViewSet(viewsets.ModelViewSet):
                     o.currency = 'USD'
                     o.staff_payout_price = expected_payout
                     o.original_price_usd = t_price
-                    o.exchange_rate = 86.85
+                    o.exchange_rate = get_usd_to_inr_rate()
                     o.save(update_fields=['currency', 'staff_payout_price', 'original_price_usd', 'exchange_rate'])
 
         pool_orders = Order.objects.filter(
@@ -1747,11 +1748,16 @@ class OrderViewSet(viewsets.ModelViewSet):
                 addressed_by=request.user
             )
 
-            # Unlock Stage 1: Design Approval Milestone (30%) so client can review & settle
+            # Unlock next stage when 3D CAD Preview passes QC (supports 2-stage and legacy 3-stage orders)
             stage1 = order.payment_stages.filter(trigger_type="on_design_approval", status=OrderPaymentStage.Status.LOCKED).first()
             if stage1:
                 stage1.status = OrderPaymentStage.Status.DUE
                 stage1.save(update_fields=['status'])
+            else:
+                final_stage = order.payment_stages.filter(trigger_type="on_final_delivery", status=OrderPaymentStage.Status.LOCKED).first()
+                if final_stage and order.advance_paid:
+                    final_stage.status = OrderPaymentStage.Status.DUE
+                    final_stage.save(update_fields=['status'])
 
             create_notification(
                 recipient=order.client,
@@ -2522,7 +2528,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             order.total_price = total_price
             order.currency = "USD"
             order.original_price_usd = total_price
-            order.exchange_rate = Decimal("86.85")
+            order.exchange_rate = Decimal(str(get_usd_to_inr_rate()))
             order.admin_commission_percentage = commission_pct
             order.staff_payout_price = staff_payout_price
             order.advance_amount = advance_amount
@@ -2544,7 +2550,7 @@ class OrderViewSet(viewsets.ModelViewSet):
                 total_price=total_price,
                 currency="USD",
                 original_price_usd=total_price,
-                exchange_rate=Decimal("86.85"),
+                exchange_rate=Decimal(str(get_usd_to_inr_rate())),
                 admin_commission_percentage=commission_pct,
                 staff_payout_price=staff_payout_price,
                 advance_amount=advance_amount,
@@ -2561,33 +2567,25 @@ class OrderViewSet(viewsets.ModelViewSet):
         if existing_order:
             order.payment_stages.all().delete()
         stage0_status = OrderPaymentStage.Status.PAID if advance_paid else OrderPaymentStage.Status.DUE
+        adv_pct_val = round((advance_amount / total_price) * 100, 2) if total_price > 0 else Decimal('10.00')
         OrderPaymentStage.objects.create(
             order=order,
             label="Booking Confirmation Deposit",
-            percentage=round((advance_amount / total_price) * 100, 2) if total_price > 0 else Decimal('10.00'),
+            percentage=adv_pct_val,
             amount=advance_amount,
             order_index=0,
             trigger_type="immediate",
             status=stage0_status,
             paid_at=timezone.now() if advance_paid else None
         )
-        rem_stage1 = round(total_price * Decimal('0.30'), 2)
-        OrderPaymentStage.objects.create(
-            order=order,
-            label="Design Approval Milestone",
-            percentage=30.00,
-            amount=rem_stage1,
-            order_index=1,
-            trigger_type="on_design_approval",
-            status=OrderPaymentStage.Status.LOCKED
-        )
-        rem_stage2 = max(Decimal('0.00'), total_price - advance_amount - rem_stage1)
+        rem_final = max(Decimal('0.00'), total_price - advance_amount)
+        final_pct_val = round((rem_final / total_price) * 100, 2) if total_price > 0 else Decimal('90.00')
         OrderPaymentStage.objects.create(
             order=order,
             label="Final CAD Delivery",
-            percentage=round((rem_stage2 / total_price) * 100, 2) if total_price > 0 else Decimal('60.00'),
-            amount=rem_stage2,
-            order_index=2,
+            percentage=final_pct_val,
+            amount=rem_final,
+            order_index=1,
             trigger_type="on_final_delivery",
             status=OrderPaymentStage.Status.LOCKED
         )

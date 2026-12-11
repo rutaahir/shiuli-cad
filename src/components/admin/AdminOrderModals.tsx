@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { StaffMember } from '../../types';
 import { api } from '../../services/api';
+import { getLiveUsdToInrRate, useLiveUsdToInrRate } from '../../utils/currencyHelper';
 import {
   X,
   ShoppingBag,
@@ -55,14 +56,17 @@ export const COMMON_CATEGORIES = [
 
 export const COMMON_METALS = [
   'Platinum 950',
+  '24K',
+  '22K Yellow Gold',
+  '20K',
   '18K Yellow Gold',
   '18K White Gold',
   '18K Rose Gold',
   '14K Yellow Gold',
   '14K White Gold',
   '14K Rose Gold',
+  '9K',
   '925 Sterling Silver',
-  '22K Yellow Gold',
   'Dual Tone (18K White + Yellow)',
   'Custom Alloy'
 ];
@@ -123,6 +127,8 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   const [title, setTitle] = useState<string>('');
   const [category, setCategory] = useState<string>('Rings');
   const [metalAlloy, setMetalAlloy] = useState<string>('18K Yellow Gold');
+  const [customMetalAlloy, setCustomMetalAlloy] = useState<string>('');
+  const liveUsdToInr = useLiveUsdToInrRate();
   const [ringSize, setRingSize] = useState<string>('');
   const [ringSizeStandard, setRingSizeStandard] = useState<string>('US');
   const [targetWeightGrams, setTargetWeightGrams] = useState<string>('');
@@ -179,8 +185,19 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         if (initialValues.category_name) setCategory(initialValues.category_name);
         else if (initialValues.category) setCategory(String(initialValues.category));
 
-        if (initialValues.metal_alloy_name) setMetalAlloy(initialValues.metal_alloy_name);
-        else if (initialValues.metal_alloy) setMetalAlloy(String(initialValues.metal_alloy));
+        const initMetal = initialValues.metal_alloy_name || (initialValues.metal_alloy ? String(initialValues.metal_alloy) : '');
+        if (initMetal) {
+          if (COMMON_METALS.includes(initMetal) && initMetal !== 'Custom Alloy') {
+            setMetalAlloy(initMetal);
+            setCustomMetalAlloy('');
+          } else if (initMetal === 'Custom Alloy') {
+            setMetalAlloy('Custom Alloy');
+            setCustomMetalAlloy('');
+          } else {
+            setMetalAlloy('Custom Alloy');
+            setCustomMetalAlloy(initMetal);
+          }
+        }
 
         setRingSize(initialValues.ring_size || '');
         setRingSizeStandard(initialValues.ring_size_standard || 'US');
@@ -192,7 +209,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         if (initPrice) {
           const numP = parseFloat(String(initPrice));
           if (!isNaN(numP) && numP > 0) {
-            const dollarP = numP > 500 ? Number((numP / 86.85).toFixed(2)) : numP;
+            const dollarP = numP > 500 ? Number((numP / getLiveUsdToInrRate()).toFixed(2)) : numP;
             setTotalPrice(dollarP.toFixed(2));
             setAdvanceAmount((dollarP * 0.1).toFixed(2));
           }
@@ -211,6 +228,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         setTitle('');
         setCategory('Rings');
         setMetalAlloy('18K Yellow Gold');
+        setCustomMetalAlloy('');
         setRingSize('');
         setRingSizeStandard('US');
         setTargetWeightGrams('');
@@ -352,6 +370,12 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
       return;
     }
 
+    const resolvedMetalAlloy = metalAlloy === 'Custom Alloy' ? customMetalAlloy.trim() : metalAlloy;
+    if (metalAlloy === 'Custom Alloy' && !resolvedMetalAlloy) {
+      setErrorMsg('Please specify the custom metal alloy.');
+      return;
+    }
+
     if (numPrice <= 0) {
       setErrorMsg('Please enter a valid total order price greater than $0.');
       return;
@@ -370,7 +394,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         client_address: clientAddress.trim(),
         title: title.trim(),
         category: category,
-        metal_alloy: metalAlloy,
+        metal_alloy: resolvedMetalAlloy,
         ring_size: ringSize.trim(),
         ring_size_standard: ringSizeStandard,
         target_weight_grams: targetWeightGrams ? parseFloat(targetWeightGrams) : null,
@@ -626,18 +650,32 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                 <label className="font-semibold text-[#17243B] block mb-1">Metal Alloy &amp; Purity *</label>
                 <select
                   value={metalAlloy}
-                  onChange={(e) => setMetalAlloy(e.target.value)}
+                  onChange={(e) => {
+                    setMetalAlloy(e.target.value);
+                    if (e.target.value !== 'Custom Alloy') {
+                      setCustomMetalAlloy('');
+                    }
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF9F5] border border-[#E8D7B7] text-xs focus:outline-none focus:border-[#C9A227]"
                 >
-                  {metalAlloy && !COMMON_METALS.includes(metalAlloy) && (
-                    <option value={metalAlloy}>{metalAlloy}</option>
-                  )}
                   {COMMON_METALS.map((met) => (
                     <option key={met} value={met}>
                       {met}
                     </option>
                   ))}
                 </select>
+                {metalAlloy === 'Custom Alloy' && (
+                  <div className="mt-2">
+                    <input
+                      type="text"
+                      required
+                      value={customMetalAlloy}
+                      onChange={(e) => setCustomMetalAlloy(e.target.value)}
+                      placeholder="Specify custom alloy (e.g. 20K Champagne Gold, 950 Palladium)..."
+                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#C9A227] text-xs font-medium text-[#17243B] focus:outline-none focus:ring-2 focus:ring-[#C9A227]/30"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -871,9 +909,14 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
 
           {/* 3. COMMERCIALS, COMMISSION & DEADLINE */}
           <div className="p-4 rounded-2xl bg-[#09112B] text-white border border-[#D4AF37]/40 space-y-3 shadow-md">
-            <span className="font-bold text-xs uppercase tracking-wider text-[#F5E7A3] font-mono flex items-center gap-1.5">
-              <DollarSign className="w-4 h-4 text-[#D4AF37]" /> Commercials, Payout &amp; Production Deadline
-            </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-xs uppercase tracking-wider text-[#F5E7A3] font-mono flex items-center gap-1.5">
+                <DollarSign className="w-4 h-4 text-[#D4AF37]" /> Commercials, Payout &amp; Production Deadline
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[10px] font-mono text-[#F5E7A3]">
+                Live Market Rate: $1 = ₹{liveUsdToInr.toFixed(2)}
+              </span>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -890,6 +933,9 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                     className="w-full pl-8 pr-3 py-2 rounded-xl bg-white/10 border border-white/20 font-mono font-bold text-sm text-white focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
+                <p className="mt-1 text-[11px] font-mono text-[#F5E7A3]/90">
+                  ≈ ₹{Math.round(numPrice * liveUsdToInr).toLocaleString('en-IN')} INR
+                </p>
               </div>
 
               <div>
@@ -906,6 +952,9 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                     className="w-full px-3 py-2 rounded-xl bg-white/10 border border-white/20 font-mono font-bold text-sm text-purple-300 focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
+                <p className="mt-1 text-[11px] font-mono text-purple-300/90">
+                  ${commissionVal.toFixed(2)} (≈ ₹{Math.round(commissionVal * liveUsdToInr).toLocaleString('en-IN')})
+                </p>
               </div>
 
               <div>
@@ -914,6 +963,9 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                   <span>${staffPayoutVal.toFixed(2)}</span>
                   <span className="text-[10px] text-emerald-400">({100 - commissionPct}%)</span>
                 </div>
+                <p className="mt-1 text-[11px] font-mono text-emerald-300/90">
+                  ≈ ₹{Math.round(staffPayoutVal * liveUsdToInr).toLocaleString('en-IN')} INR
+                </p>
               </div>
             </div>
 
@@ -930,6 +982,9 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                     className="w-full pl-8 pr-3 py-2 rounded-xl bg-white/10 border border-white/20 font-mono text-xs text-white focus:outline-none"
                   />
                 </div>
+                <p className="mt-1 text-[11px] font-mono text-[#F5E7A3]/85">
+                  ≈ ₹{Math.round((parseFloat(advanceAmount) || 0) * liveUsdToInr).toLocaleString('en-IN')} INR
+                </p>
               </div>
 
               <div className="flex items-center pt-5">
@@ -1945,6 +2000,8 @@ export const AdminEditCustomRequestModal: React.FC<AdminEditCustomRequestModalPr
   const [contactEmail, setContactEmail] = useState<string>('');
   const [category, setCategory] = useState<string>('Rings');
   const [metalAlloy, setMetalAlloy] = useState<string>('18K Yellow Gold');
+  const [customMetalAlloy, setCustomMetalAlloy] = useState<string>('');
+  const liveUsdToInr = useLiveUsdToInrRate();
   const [ringSize, setRingSize] = useState<string>('');
   const [ringSizeStandard, setRingSizeStandard] = useState<string>('US');
   const [targetWeightGrams, setTargetWeightGrams] = useState<string>('');

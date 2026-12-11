@@ -628,8 +628,9 @@ class AdminClientsListView(APIView):
                 return round(amt, 2)
             if exchange_rate and float(exchange_rate) > 0:
                 return round(amt / float(exchange_rate), 2)
-            # Default rate for INR amounts entered by clients
-            return round(amt / 86.85, 2)
+            # Default live rate for INR amounts entered by clients
+            from apps.catalog.pricing_service import get_usd_to_inr_rate
+            return round(amt / get_usd_to_inr_rate(), 2)
 
         clients = User.objects.filter(role=User.Role.CLIENT).order_by('-created_at')
         client_data = []

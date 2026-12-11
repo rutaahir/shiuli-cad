@@ -27,7 +27,8 @@ class AnalyticsSummaryView(APIView):
 
             # 1. Total Verified Revenue & Admin Net Income Calculation (normalized USD & INR)
             from apps.payments.models import Payment, Settlement
-            USD_TO_INR_RATE = 86.85
+            from apps.catalog.pricing_service import get_usd_to_inr_rate
+            USD_TO_INR_RATE = get_usd_to_inr_rate()
 
             def _to_usd_inr(val, currency=None):
                 f = float(val or 0.0)

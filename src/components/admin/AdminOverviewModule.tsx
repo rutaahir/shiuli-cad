@@ -37,12 +37,13 @@ interface AdminOverviewModuleProps {
   activityLogs: ActivityLogItem[];
 }
 
-const USD_TO_INR_RATE = 86.85;
+import { getLiveUsdToInrRate } from '../../utils/currencyHelper';
+
 const formatINR = (val: number | string | undefined | null) => {
   if (val === undefined || val === null || val === '') return '$0.00';
   const num = typeof val === 'number' ? val : parseFloat(val);
   if (isNaN(num) || num <= 0) return '$0.00';
-  const usd = num / USD_TO_INR_RATE;
+  const usd = num / getLiveUsdToInrRate();
   return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
@@ -314,7 +315,7 @@ export const AdminOverviewModule: React.FC<AdminOverviewModuleProps> = ({
       .filter((o) => o.advance_paid || o.balance_paid || ['completed', 'preview_ready', 'pending_final_payment', 'with_designer'].includes(o.status))
       .reduce((acc, o) => {
         const val = parseFloat(o.paid_amount ?? o.total_price) || 0;
-        const inr = (o.currency === 'USD' || val <= 500) ? val * USD_TO_INR_RATE : val;
+        const inr = (o.currency === 'USD' || val <= 500) ? val * getLiveUsdToInrRate() : val;
         return acc + inr;
       }, 0);
     return Math.round(orderSum);

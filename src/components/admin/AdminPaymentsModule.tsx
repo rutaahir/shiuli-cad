@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SettlementRecord } from '../../types';
 import { api } from '../../services/api';
+import { getLiveUsdToInrRate } from '../../utils/currencyHelper';
 import {
   CreditCard,
   IndianRupee,
@@ -266,12 +267,13 @@ export const AdminPaymentsModule: React.FC = () => {
       const mapped: SettlementRecord[] = list.map((st: any) => {
         const rawTotal = parseFloat(st.amount || '0');
         const rawPaid = parseFloat(st.amount_paid || '0');
+        const liveRate = getLiveUsdToInrRate();
         const totalAmt = typeof st.amount_usd === 'number'
           ? st.amount_usd
-          : (rawTotal > 500 ? Math.round((rawTotal / 86.85) * 100) / 100 : rawTotal);
+          : (rawTotal > 500 ? Math.round((rawTotal / liveRate) * 100) / 100 : rawTotal);
         const paidAmt = typeof st.amount_paid_usd === 'number'
           ? st.amount_paid_usd
-          : (rawPaid > 500 ? Math.round((rawPaid / 86.85) * 100) / 100 : rawPaid);
+          : (rawPaid > 500 ? Math.round((rawPaid / liveRate) * 100) / 100 : rawPaid);
         const bal = typeof st.balance_due_usd === 'number'
           ? st.balance_due_usd
           : typeof st.balance_due === 'number' && st.balance_due <= totalAmt
