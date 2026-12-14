@@ -1277,17 +1277,21 @@ class StaffOrderSerializer(serializers.ModelSerializer):
     staff_payout_price = serializers.SerializerMethodField()
     staff_payout_price_usd = serializers.SerializerMethodField()
     payout_price = serializers.SerializerMethodField()
+    customer_approved = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = [
             'id', 'order_type', 'current_version', 'custom_request', 'file_edit_request',
-            'is_file_edit', 'status', 'quality_approved', 'balance_paid',
+            'is_file_edit', 'status', 'quality_approved', 'balance_paid', 'customer_approved',
             'deadline_hours', 'due_at', 'is_overdue', 'assigned_at', 'handed_over_at',
             'unassigned_since', 'preview_image', 'admin_review_notes',
             'milestones', 'deliverables', 'revision_requests', 'created_at',
             'admin_commission_percentage', 'staff_payout_price', 'staff_payout_price_usd', 'payout_price', 'currency'
         ]
+
+    def get_customer_approved(self, obj):
+        return obj.milestones.filter(stage__icontains='Approved by Client').exists()
 
     def get_is_file_edit(self, obj):
         return obj.order_type == Order.OrderType.FILE_EDIT or bool(obj.file_edit_request_id or getattr(obj, 'file_edit_source', None))
@@ -1495,6 +1499,9 @@ class ClientOrderSerializer(serializers.ModelSerializer):
         curr = getattr(obj, 'currency', 'INR') or 'INR'
         amt = float(obj.total_price or 0)
         return round(amt if (curr == 'USD' or amt <= 500) else amt / get_usd_to_inr_rate(), 2)
+
+    def get_customer_approved(self, obj):
+        return obj.milestones.filter(stage__icontains='Approved by Client').exists()
 
     def get_is_file_edit(self, obj):
         return obj.order_type == Order.OrderType.FILE_EDIT or bool(obj.file_edit_request_id or getattr(obj, 'file_edit_source', None))

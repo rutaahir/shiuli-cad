@@ -223,6 +223,17 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
             return raw > 500 ? Math.round((raw / getLiveUsdToInrRate()) * 100) / 100 : Math.round(raw * 100) / 100;
           })();
 
+          const ordMilestones: any[] = ord.milestones || [];
+          const ordRevisions: any[] = ord.revision_requests || [];
+          const customerApproved = Boolean(
+            ord.customer_approved ||
+              ordMilestones.some((m: any) => (m.stage || '').toLowerCase().includes('approved by client'))
+          );
+          const hasOpenRevisions =
+            ordRevisions.some((r: any) => r.status === 'open' || r.status === 'in_progress') ||
+            ord.status === 'revision_requested';
+          const revisionCount = ordRevisions.length;
+
           if (isFileEdit && fe) {
             const formatStr = (fe.original_file_format || '3dm').toUpperCase();
             return {
@@ -258,7 +269,10 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
               targetWeightGrams: fe.target_weight_grams,
               targetStoneSize: fe.target_stone_size,
               voiceNoteUrl: fe.voice_note,
-            };
+              customerApproved,
+              hasOpenRevisions,
+              revisionCount,
+            } as any;
           }
 
           const stoneCount = (req?.stones && Array.isArray(req.stones) ? req.stones.length : 0) +
@@ -436,6 +450,17 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
             ? new Date(ord.due_at).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
             : `${ord.deadline_hours || 48} Hours`;
 
+          const ordMilestones: any[] = ord.milestones || [];
+          const ordRevisions: any[] = ord.revision_requests || [];
+          const customerApproved = Boolean(
+            ord.customer_approved ||
+              ordMilestones.some((m: any) => (m.stage || '').toLowerCase().includes('approved by client'))
+          );
+          const hasOpenRevisions =
+            ordRevisions.some((r: any) => r.status === 'open' || r.status === 'in_progress') ||
+            ord.status === 'revision_requested';
+          const revisionCount = ordRevisions.length;
+
           if (isFileEdit && fe) {
             const formatStr = (fe.original_file_format || '3dm').toUpperCase();
             return {
@@ -465,7 +490,10 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
               targetWeightGrams: fe.target_weight_grams,
               targetStoneSize: fe.target_stone_size,
               voiceNoteUrl: fe.voice_note,
-            };
+              customerApproved,
+              hasOpenRevisions,
+              revisionCount,
+            } as any;
           }
 
           return {
@@ -486,7 +514,10 @@ export const StaffPortalPage: React.FC<StaffPortalPageProps> = ({
             progressPercentage: progressPercentage,
             status: displayStatus,
             isFileEdit: false,
-          };
+            customerApproved,
+            hasOpenRevisions,
+            revisionCount,
+          } as any;
         });
 
         setActiveJobs(mappedActive);

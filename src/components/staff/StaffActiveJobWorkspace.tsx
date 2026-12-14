@@ -403,10 +403,15 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
           <ArrowLeft className="w-4 h-4 text-[#B88732]" /> Back to Workbench
         </button>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <span className="px-3.5 py-1.5 rounded-full bg-[#17345C] text-[#FFF9F0] text-xs font-mono font-bold shadow-2xs">
             Order: ORD-{orderData.id}
           </span>
+          {(orderData.customer_approved || orderData.milestones?.some((m: any) => m.stage?.includes('Approved by Client'))) && (
+            <span className="px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-mono font-bold inline-flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Approved by Customer
+            </span>
+          )}
           <span className={`px-3.5 py-1.5 rounded-full text-xs font-mono font-bold uppercase ${
             orderData.status === 'pending_review'
               ? 'bg-purple-100 text-purple-800 border border-purple-300'

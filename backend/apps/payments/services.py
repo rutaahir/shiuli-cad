@@ -330,6 +330,15 @@ def approve_design_preview_and_unlock_stage(order):
                 related_order=order,
             )
 
+        if order.assigned_staff:
+            create_notification(
+                recipient=order.assigned_staff,
+                title=f"Customer Approved Preview: Order #{order.id}",
+                body=f"{customer_label} approved the 3D design preview for Order #{order.id}.",
+                notification_type="order_approved",
+                related_order=order,
+            )
+
 
 class PaymentGatewayInterface(ABC):
     @abstractmethod
