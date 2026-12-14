@@ -313,6 +313,23 @@ def approve_design_preview_and_unlock_stage(order):
             related_order=order
         )
 
+        # Notify all Studio Admins when customer approves the 3D preview
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        customer_label = (
+            (order.client.get_full_name() or order.client.username)
+            if order.client
+            else (order.custom_request.contact_name if getattr(order, 'custom_request', None) and order.custom_request.contact_name else 'Customer')
+        )
+        for admin_user in User.objects.filter(role=User.Role.ADMIN):
+            create_notification(
+                recipient=admin_user,
+                title=f"Customer Approved Preview: Order #{order.id}",
+                body=f"{customer_label} approved the 3D design preview for Order #{order.id}.",
+                notification_type="order_approved",
+                related_order=order,
+            )
+
 
 class PaymentGatewayInterface(ABC):
     @abstractmethod

@@ -217,6 +217,7 @@ export const AdminApprovalsModule: React.FC = () => {
               isRevisionRequested: isRevision,
               clientPhone: ord.client?.phone_number || req.contact_phone || fe.contact_phone || '',
               clientName: ord.client?.first_name ? `${ord.client.first_name} ${ord.client.last_name || ''}`.trim() : (req.contact_name || fe.contact_name || 'Client'),
+              customerApproved: Boolean(ord.customer_approved || ord.milestones?.some((m: any) => m.stage?.includes('Approved by Client'))),
             } as any);
           }
         });
@@ -678,6 +679,11 @@ export const AdminApprovalsModule: React.FC = () => {
                     {item.status === 'approved' && (
                       <span className="px-2.5 py-1 rounded-full bg-[#1F9D66] text-white font-bold text-[10px] uppercase shadow-md flex items-center gap-1">
                         <CheckCircle2 className="w-3 h-3" /> Approved
+                      </span>
+                    )}
+                    {(item as any).customerApproved && (
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-500 text-white font-bold text-[10px] uppercase shadow-md flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" /> Approved by Customer
                       </span>
                     )}
                     {item.status === 'rejected' && (

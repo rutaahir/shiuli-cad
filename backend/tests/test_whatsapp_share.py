@@ -117,3 +117,12 @@ class WhatsAppSelectiveShareTest(APITestCase):
         )
         self.assertEqual(app_res.status_code, status.HTTP_200_OK, app_res.data)
         self.assertTrue(app_res.data["already_approved"])
+
+        from apps.notifications.models import Notification
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.admin,
+                related_order=self.order,
+                notification_type="order_approved",
+            ).exists()
+        )

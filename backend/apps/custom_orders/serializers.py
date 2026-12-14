@@ -1333,6 +1333,7 @@ class AdminOrderSerializer(serializers.ModelSerializer):
     revision_requests = RevisionRequestSerializer(many=True, read_only=True)
     preview_image = serializers.SerializerMethodField()
     is_fully_paid = serializers.SerializerMethodField()
+    customer_approved = serializers.SerializerMethodField()
     paid_amount = serializers.SerializerMethodField()
     remaining_amount = serializers.SerializerMethodField()
     paid_percentage = serializers.SerializerMethodField()
@@ -1359,13 +1360,16 @@ class AdminOrderSerializer(serializers.ModelSerializer):
             'balance_paid', 'status', 'deadline_hours', 'due_at', 'is_overdue',
             'warning_50_sent', 'warning_80_sent', 'preview_image',
             'admin_review_notes', 'admin_call_notes', 'quality_approved', 'settlement_status',
-            'download_enabled_by_admin', 'download_count', 'is_fully_paid',
+            'download_enabled_by_admin', 'download_count', 'is_fully_paid', 'customer_approved',
             'paid_amount', 'paid_amount_usd', 'remaining_amount', 'remaining_amount_usd',
             'paid_percentage', 'paid_stages_count', 'total_stages_count',
             'unassigned_since', 'assigned_at', 'handed_over_at',
             'milestones', 'payment_stages', 'deliverables', 'revision_requests', 'created_at',
             'is_deleted', 'deleted_at'
         ]
+
+    def get_customer_approved(self, obj):
+        return obj.milestones.filter(stage__icontains='Approved by Client').exists()
 
     def _convert_to_usd(self, val, obj):
         if val is None:
@@ -1470,6 +1474,7 @@ class ClientOrderSerializer(serializers.ModelSerializer):
     revision_requests = RevisionRequestSerializer(many=True, read_only=True)
     revision_policy = serializers.SerializerMethodField()
     is_fully_paid = serializers.SerializerMethodField()
+    customer_approved = serializers.SerializerMethodField()
     can_download = serializers.SerializerMethodField()
     currency = serializers.CharField(read_only=True)
     total_price_usd = serializers.SerializerMethodField()

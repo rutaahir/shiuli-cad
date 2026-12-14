@@ -880,6 +880,20 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({ staffList 
                           );
                         })()}
                         
+                        {(() => {
+                          const isCustApproved = Boolean(
+                            ord.customer_approved ||
+                              ord.milestones?.some((m: any) => m.stage?.includes('Approved by Client'))
+                          );
+                          return isCustApproved ? (
+                            <div className="pt-1">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-mono font-bold inline-flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Approved by Customer
+                              </span>
+                            </div>
+                          ) : null;
+                        })()}
+
                         {ord.status === 'pending_review' && (
                           <div className="flex items-center gap-1 pt-1">
                             <button
