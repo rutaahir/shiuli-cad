@@ -110,7 +110,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   staffList,
   initialValues,
 }) => {
-  const [customerMode, setCustomerMode] = useState<'new' | 'existing'>('new');
+  const [customerMode, setCustomerMode] = useState<'new' | 'existing' | 'direct'>('new');
   const [clients, setClients] = useState<any[]>([]);
   const [loadingClients, setLoadingClients] = useState<boolean>(false);
   const [selectedClientId, setSelectedClientId] = useState<string>('');
@@ -358,6 +358,15 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         setErrorMsg('Please enter customer full name.');
         return;
       }
+    } else if (customerMode === 'direct') {
+      if (!clientName.trim()) {
+        setErrorMsg('Please enter customer full name.');
+        return;
+      }
+      if (!clientPhone.trim()) {
+        setErrorMsg('Please enter customer WhatsApp number.');
+        return;
+      }
     } else {
       if (!selectedClientId) {
         setErrorMsg('Please choose an existing registered customer.');
@@ -383,15 +392,16 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
 
     setIsSubmitting(true);
     try {
+      const isDirectMode = customerMode === 'direct';
       const payload: any = {
         custom_request_id: initialValues?.custom_request_id || initialValues?.id || undefined,
         client_id: customerMode === 'existing' ? selectedClientId : undefined,
         client_name: clientName.trim(),
-        client_email: clientEmail.trim(),
+        client_email: isDirectMode ? '' : clientEmail.trim(),
         client_phone: clientPhone.trim(),
-        client_telegram: clientTelegram.trim(),
-        company_name: companyName.trim(),
-        client_address: clientAddress.trim(),
+        client_telegram: isDirectMode ? '' : clientTelegram.trim(),
+        company_name: isDirectMode ? '' : companyName.trim(),
+        client_address: isDirectMode ? '' : clientAddress.trim(),
         title: title.trim(),
         category: category,
         metal_alloy: resolvedMetalAlloy,
@@ -490,11 +500,11 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
               <span className="font-bold text-xs uppercase tracking-wider text-[#09112B] font-mono flex items-center gap-1.5">
                 <User className="w-4 h-4 text-[#C9A227]" /> Customer All Details &amp; Contact Records
               </span>
-              <div className="flex rounded-lg bg-slate-200/80 p-0.5 text-[11px] font-mono font-semibold">
+              <div className="flex flex-wrap rounded-lg bg-slate-200/80 p-0.5 text-[11px] font-mono font-semibold">
                 <button
                   type="button"
                   onClick={() => setCustomerMode('new')}
-                  className={`px-3 py-1 rounded-md transition-all ${
+                  className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
                     customerMode === 'new' ? 'bg-white text-[#09112B] shadow-xs' : 'text-slate-600'
                   }`}
                 >
@@ -502,8 +512,17 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setCustomerMode('direct')}
+                  className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
+                    customerMode === 'direct' ? 'bg-white text-[#09112B] shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  Name &amp; WhatsApp Only
+                </button>
+                <button
+                  type="button"
                   onClick={() => setCustomerMode('existing')}
-                  className={`px-3 py-1 rounded-md transition-all ${
+                  className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
                     customerMode === 'existing' ? 'bg-white text-[#09112B] shadow-xs' : 'text-slate-600'
                   }`}
                 >
@@ -530,7 +549,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className={`grid grid-cols-1 ${customerMode === 'direct' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-3`}>
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">Customer Full Name *</label>
                 <input
@@ -543,22 +562,27 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Customer Email *</label>
-                <input
-                  type="email"
-                  required
-                  value={clientEmail}
-                  onChange={(e) => setClientEmail(e.target.value)}
-                  placeholder="client@example.com"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E8D7B7] text-xs focus:outline-none focus:border-[#C9A227]"
-                />
-              </div>
+              {customerMode !== 'direct' && (
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Customer Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={clientEmail}
+                    onChange={(e) => setClientEmail(e.target.value)}
+                    placeholder="client@example.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E8D7B7] text-xs focus:outline-none focus:border-[#C9A227]"
+                  />
+                </div>
+              )}
 
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Phone / WhatsApp Number</label>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Phone / WhatsApp Number {customerMode === 'direct' ? '*' : ''}
+                </label>
                 <input
                   type="text"
+                  required={customerMode === 'direct'}
                   value={clientPhone}
                   onChange={(e) => setClientPhone(e.target.value)}
                   placeholder="+91 98201 00000"
@@ -567,46 +591,48 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
-                  <Send className="w-3 h-3 text-sky-600" /> Telegram Handle / Phone
-                </label>
-                <input
-                  type="text"
-                  value={clientTelegram}
-                  onChange={(e) => setClientTelegram(e.target.value)}
-                  placeholder="@username or phone number"
-                  className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#E8D7B7] text-xs focus:outline-none focus:border-sky-500"
-                />
-              </div>
+            {customerMode !== 'direct' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
+                    <Send className="w-3 h-3 text-sky-600" /> Telegram Handle / Phone
+                  </label>
+                  <input
+                    type="text"
+                    value={clientTelegram}
+                    onChange={(e) => setClientTelegram(e.target.value)}
+                    placeholder="@username or phone number"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#E8D7B7] text-xs focus:outline-none focus:border-sky-500"
+                  />
+                </div>
 
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
-                  <Building className="w-3 h-3 text-[#C9A227]" /> Company / Brand / Studio Name
-                </label>
-                <input
-                  type="text"
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="e.g. Royal Gems Atelier Ltd."
-                  className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#E8D7B7] text-xs focus:outline-none focus:border-[#C9A227]"
-                />
-              </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
+                    <Building className="w-3 h-3 text-[#C9A227]" /> Company / Brand / Studio Name
+                  </label>
+                  <input
+                    type="text"
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    placeholder="e.g. Royal Gems Atelier Ltd."
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#E8D7B7] text-xs focus:outline-none focus:border-[#C9A227]"
+                  />
+                </div>
 
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-rose-500" /> Studio / Delivery Address
-                </label>
-                <input
-                  type="text"
-                  value={clientAddress}
-                  onChange={(e) => setClientAddress(e.target.value)}
-                  placeholder="Street, City, State, Country, Zip"
-                  className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#E8D7B7] text-xs focus:outline-none focus:border-[#C9A227]"
-                />
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1 flex items-center gap-1">
+                    <MapPin className="w-3 h-3 text-rose-500" /> Studio / Delivery Address
+                  </label>
+                  <input
+                    type="text"
+                    value={clientAddress}
+                    onChange={(e) => setClientAddress(e.target.value)}
+                    placeholder="Street, City, State, Country, Zip"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#E8D7B7] text-xs focus:outline-none focus:border-[#C9A227]"
+                  />
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* 2. ORDER & JEWELRY SPECIFICATIONS */}

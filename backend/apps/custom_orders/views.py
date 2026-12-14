@@ -948,7 +948,13 @@ class OrderViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_permissions(self):
-        if self.action in ['download_deliverable_staff_admin', 'public_preview', 'public_preview_download']:
+        if self.action in [
+            'download_deliverable_staff_admin',
+            'public_preview',
+            'public_preview_download',
+            'public_preview_approve',
+            'public_preview_request_revision',
+        ]:
             return [permissions.AllowAny()]
         return super().get_permissions()
 
@@ -1798,9 +1804,46 @@ class OrderViewSet(viewsets.ModelViewSet):
             "order_id": order.id,
             "title": title,
             "status": order.status,
+            "already_approved": order.milestones.filter(stage__icontains='Approved').exists(),
+            "revisions_count": order.revision_requests.count(),
             "renders": renders,
             "items": items,
         })
+
+    @action(detail=True, methods=['post'], permission_classes=[permissions.AllowAny], url_path='public-preview/approve')
+    def public_preview_approve(self, request, pk=None):
+        order = Order.objects.filter(id=pk, is_deleted=False).first()
+        if not order:
+            return Response({"error": "Order preview not found."}, status=status.HTTP_404_NOT_FOUND)
+        self._perform_approve_design_preview(order)
+        return Response({
+            "message": "3D Design Preview Approved!",
+            "status": order.status,
+            "already_approved": True,
+        })
+
+    @action(detail=True, methods=['post'], permission_classes=[permissions.AllowAny], url_path='public-preview/request-revision')
+    def public_preview_request_revision(self, request, pk=None):
+        order = Order.objects.filter(id=pk, is_deleted=False).first()
+        if not order:
+            return Response({"error": "Order preview not found."}, status=status.HTTP_404_NOT_FOUND)
+        comment = str(request.data.get('comment', '')).strip()
+        if not comment:
+            return Response({"error": "Please provide your comments or change instructions."}, status=status.HTTP_400_BAD_REQUEST)
+        voice_note = request.FILES.get('voice_note')
+        reference_image = request.FILES.get('reference_image')
+        rev_req = self._perform_create_revision_request(
+            order,
+            comment=comment,
+            voice_note=voice_note,
+            reference_image=reference_image,
+        )
+        return Response({
+            "message": "Revision request submitted successfully.",
+            "revision_number": rev_req.revision_number,
+            "status": order.status,
+            "already_approved": False,
+        }, status=status.HTTP_201_CREATED)
 
     # STAGE 10 — ADMIN QUALITY APPROVAL
     @action(detail=True, methods=['post'], permission_classes=[IsAdmin], url_path='admin-review')
@@ -1941,14 +1984,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         })
 
     # STAGE 11 — CLIENT 3D DESIGN PREVIEW APPROVAL
-    @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='approve-design-preview')
-    def approve_design_preview(self, request, pk=None):
-        order = self.get_object()
-        if getattr(order, 'is_deleted', False):
-            return Response({"error": "Order has been deleted."}, status=status.HTTP_404_NOT_FOUND)
-        if order.client != request.user and getattr(request.user, 'role', None) != 'admin' and not getattr(request.user, 'is_superuser', False):
-            return Response({"error": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
-
+    def _perform_approve_design_preview(self, order):
         from apps.payments.services import approve_design_preview_and_unlock_stage
         approve_design_preview_and_unlock_stage(order)
 
@@ -1961,6 +1997,15 @@ class OrderViewSet(viewsets.ModelViewSet):
             order.handed_over_at = timezone.now()
             order.save(update_fields=['status', 'handed_over_at'])
 
+    @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='approve-design-preview')
+    def approve_design_preview(self, request, pk=None):
+        order = self.get_object()
+        if getattr(order, 'is_deleted', False):
+            return Response({"error": "Order has been deleted."}, status=status.HTTP_404_NOT_FOUND)
+        if order.client != request.user and getattr(request.user, 'role', None) != 'admin' and not getattr(request.user, 'is_superuser', False):
+            return Response({"error": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+
+        self._perform_approve_design_preview(order)
         return Response(ClientOrderSerializer(order, context={'request': request}).data)
 
     # STAGE 11B — CLIENT IN-APP REVISION REQUESTS (GET & POST)
@@ -1993,6 +2038,15 @@ class OrderViewSet(viewsets.ModelViewSet):
         voice_note = request.FILES.get('voice_note')
         reference_image = request.FILES.get('reference_image')
 
+        rev_req = self._perform_create_revision_request(
+            order,
+            comment=comment,
+            voice_note=voice_note,
+            reference_image=reference_image,
+        )
+        return Response(RevisionRequestSerializer(rev_req, context={'request': request}).data, status=status.HTTP_201_CREATED)
+
+    def _perform_create_revision_request(self, order, comment, voice_note=None, reference_image=None):
         from apps.staff_management.models import PlatformSettings
         try:
             platform_settings = PlatformSettings.load()
@@ -2103,7 +2157,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             except Exception as mail_err:
                 print(f"[Mail Warning] {mail_err}")
 
-        return Response(RevisionRequestSerializer(rev_req, context={'request': request}).data, status=status.HTTP_201_CREATED)
+        return rev_req
 
     # ADMIN TOGGLE DOWNLOAD PERMISSION
     @action(detail=True, methods=['post'], permission_classes=[IsAdmin], url_path='toggle-download-permission')

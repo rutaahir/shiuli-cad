@@ -70,3 +70,19 @@ class WhatsAppSelectiveShareTest(APITestCase):
             f"/api/orders/{self.order.id}/public-preview/download/{self.video_del.id}/?s={token}"
         )
         self.assertEqual(dl_video.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_public_preview_approve_and_request_revision(self):
+        self.client.force_authenticate(user=None)
+        rev_res = self.client.post(
+            f"/api/orders/{self.order.id}/public-preview/request-revision/",
+            {"comment": "Please make prongs thinner."},
+            format="multipart",
+        )
+        self.assertEqual(rev_res.status_code, status.HTTP_201_CREATED, rev_res.data)
+        self.assertEqual(rev_res.data["revision_number"], 1)
+
+        app_res = self.client.post(
+            f"/api/orders/{self.order.id}/public-preview/approve/"
+        )
+        self.assertEqual(app_res.status_code, status.HTTP_200_OK, app_res.data)
+        self.assertTrue(app_res.data["already_approved"])

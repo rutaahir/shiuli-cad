@@ -451,7 +451,9 @@ class RevisionRequest(models.Model):
     revision_number = models.PositiveIntegerField(default=1)
     client = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
         related_name="revision_requests"
     )
     comment = models.TextField()
