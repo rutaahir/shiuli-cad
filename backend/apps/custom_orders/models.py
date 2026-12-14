@@ -109,7 +109,9 @@ class CustomRequest(models.Model):
 
     client = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
         related_name="custom_requests"
     )
     request_mode = models.CharField(max_length=20, choices=Mode.choices, default=Mode.STEP_BY_STEP)
@@ -180,7 +182,8 @@ class CustomRequest(models.Model):
         return 10.0
 
     def __str__(self):
-        return f"Request #{self.id} by {self.client.username} ({self.submission_intent}/{self.status})"
+        client_label = self.client.username if self.client else (self.contact_name or self.contact_email or "Admin-Managed Client")
+        return f"Request #{self.id} by {client_label} ({self.submission_intent}/{self.status})"
 
 
 class CustomRequestSelection(models.Model):
@@ -270,7 +273,9 @@ class Order(models.Model):
 
     client = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
         related_name="orders"
     )
     order_type = models.CharField(max_length=20, choices=OrderType.choices)

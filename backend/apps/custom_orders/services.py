@@ -30,6 +30,8 @@ def send_channel_message(group_name, message_data):
 
 def create_notification(recipient, title, body, notification_type, related_order=None):
     """Creates a notification model record and sends via websocket."""
+    if not recipient:
+        return None
     try:
         from apps.notifications.models import Notification
         notification = Notification.objects.create(

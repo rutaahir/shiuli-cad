@@ -1043,6 +1043,8 @@ class OrderViewSet(viewsets.ModelViewSet):
                         Q(client__first_name__icontains=search_val) |
                         Q(client__last_name__icontains=search_val) |
                         Q(custom_request__contact_name__icontains=search_val) |
+                        Q(custom_request__contact_email__icontains=search_val) |
+                        Q(custom_request__contact_phone__icontains=search_val) |
                         Q(custom_request__description__icontains=search_val) |
                         Q(product__title__icontains=search_val),
                         is_deleted=False
@@ -1968,7 +1970,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             create_notification(
                 recipient=admin_user,
                 title=f"Client Requested Changes: Order #{order.id}",
-                body=f"Order #{order.id} revision #{revision_num} requested by {order.client.username}.",
+                body=f"Order #{order.id} revision #{revision_num} requested by {order.client.username if order.client else (order.custom_request.contact_name if order.custom_request else 'Client')}.",
                 notification_type="revision_requested",
                 related_order=order
             )
@@ -2320,36 +2322,15 @@ class OrderViewSet(viewsets.ModelViewSet):
         client_email = str(data.get('client_email', '')).strip()
         client_phone = str(data.get('client_phone', '')).strip()
 
-        # 1. Resolve or create customer user
+        # 1. Resolve existing customer user ONLY when explicitly selected;
+        #    for admin-managed new customers, do NOT create a User account.
         client = None
         if client_id and str(client_id).isdigit():
             client = User.objects.filter(id=int(client_id)).first()
 
-        if not client and client_email:
-            client = User.objects.filter(email__iexact=client_email).first()
-            if not client:
-                base_username = client_email.split('@')[0].lower().replace('.', '_').replace('-', '_')
-                username = base_username
-                counter = 1
-                while User.objects.filter(username=username).exists():
-                    username = f"{base_username}_{counter}"
-                    counter += 1
-
-                names = client_name.split(' ', 1) if client_name else ['Client', '']
-                client = User.objects.create(
-                    username=username,
-                    email=client_email,
-                    first_name=names[0],
-                    last_name=names[1] if len(names) > 1 else '',
-                    phone_number=client_phone,
-                    role=User.Role.CLIENT
-                )
-                client.set_password('client123')
-                client.save()
-
-        if not client:
+        if not client and not client_email and not client_name:
             return Response(
-                {"error": "Customer email or existing customer selection is required to place an order."},
+                {"error": "Customer name/email or existing customer selection is required to place an order."},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
@@ -2484,9 +2465,9 @@ class OrderViewSet(viewsets.ModelViewSet):
                 special_instructions=special_instructions,
                 needed_by_date=needed_by_date if needed_by_date else None,
                 agreed_price=total_price,
-                contact_name=client_name or client.get_full_name() or client.username,
-                contact_email=client_email or client.email,
-                contact_phone=client_phone or client.phone_number,
+                contact_name=client_name or (client.get_full_name() or client.username if client else ''),
+                contact_email=client_email or (client.email if client else ''),
+                contact_phone=client_phone or (client.phone_number if client else ''),
                 admin_call_notes=admin_call_notes
             )
 
@@ -2603,9 +2584,10 @@ class OrderViewSet(viewsets.ModelViewSet):
             )
 
         # 8. Initial milestone
+        customer_label = (client.get_full_name() or client.username) if client else (client_name or client_email or "Admin-Managed Customer")
         OrderMilestone.objects.create(
             order=order,
-            stage=f"Order Placed by Studio Admin for Customer {client.get_full_name() or client.username}"
+            stage=f"Order Placed by Studio Admin for Customer {customer_label}"
         )
         if assigned_staff:
             OrderMilestone.objects.create(
