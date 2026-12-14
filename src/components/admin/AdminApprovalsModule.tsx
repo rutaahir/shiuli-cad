@@ -64,6 +64,13 @@ export const AdminApprovalsModule: React.FC = () => {
   const [reviewsList, setReviewsList] = useState<any[]>([]);
   const [loadingReviews, setLoadingReviews] = useState<boolean>(false);
 
+  // WhatsApp selective share modal state
+  const [isWaShareOpen, setIsWaShareOpen] = useState<boolean>(false);
+  const [waSelectedIds, setWaSelectedIds] = useState<number[]>([]);
+  const [waPhoneInput, setWaPhoneInput] = useState<string>('');
+  const [waSharing, setWaSharing] = useState<boolean>(false);
+  const [waShareError, setWaShareError] = useState<string | null>(null);
+
   const fetchReviews = async () => {
     setLoadingReviews(true);
     try {
@@ -99,10 +106,14 @@ export const AdminApprovalsModule: React.FC = () => {
       }
       setModalTab('render');
       setActiveRenderUrl(inspectingItem.thumbnail || null);
+      setIsWaShareOpen(false);
+      setWaShareError(null);
     } else {
       setActiveVideoUrl(null);
       setActiveRenderUrl(null);
       setModalTab('render');
+      setIsWaShareOpen(false);
+      setWaShareError(null);
     }
   }, [inspectingItem]);
 
@@ -1034,13 +1045,17 @@ export const AdminApprovalsModule: React.FC = () => {
             }
             const displayedRender = activeRenderUrl || renderUrls[0]?.url || inspectingItem.thumbnail;
             const rawPhone = String((inspectingItem as any).clientPhone || '').replace(/\D/g, '');
-            const handleShareWhatsApp = () => {
-              const clientName = (inspectingItem as any).clientName || 'Client';
-              const orderId = (inspectingItem as any).rawId || String(inspectingItem.id).replace(/\D/g, '');
-              const shortUrl = `${window.location.origin}/p/${orderId}`;
-              const msg = `Hello ${clientName}, your CAD render preview images for "${inspectingItem.title}" are ready:\n${shortUrl}`;
-              const waBase = rawPhone ? `https://wa.me/${rawPhone}` : 'https://wa.me/';
-              window.open(`${waBase}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+            const allDeliverables: any[] = (inspectingItem as any).deliverables || [];
+            const handleOpenWaSelector = () => {
+              const defaultIds = allDeliverables
+                .filter((d: any) => d.file_type === 'render')
+                .map((d: any) => d.id);
+              setWaSelectedIds(
+                defaultIds.length > 0 ? defaultIds : allDeliverables.map((d: any) => d.id)
+              );
+              setWaPhoneInput((inspectingItem as any).clientPhone || '');
+              setWaShareError(null);
+              setIsWaShareOpen(true);
             };
 
             return (
@@ -1073,12 +1088,12 @@ export const AdminApprovalsModule: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={handleShareWhatsApp}
+                    onClick={handleOpenWaSelector}
                     className="absolute bottom-3 right-3 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer"
-                    title={rawPhone ? `Share render images to WhatsApp (+${rawPhone})` : 'Share render images on WhatsApp'}
+                    title={rawPhone ? `Select items to share on WhatsApp (+${rawPhone})` : 'Select items to share on WhatsApp'}
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
-                    <span>Share Images to WhatsApp{rawPhone ? ` (${(inspectingItem as any).clientPhone})` : ''}</span>
+                    <span>Share on WhatsApp{rawPhone ? ` (${(inspectingItem as any).clientPhone})` : ''}</span>
                   </button>
                 </div>
 
@@ -1318,6 +1333,215 @@ export const AdminApprovalsModule: React.FC = () => {
               )}
             </div>
           </div>
+
+          {/* WhatsApp Selective Deliverables Share Modal */}
+          {isWaShareOpen && (
+            <div
+              className="fixed inset-0 z-[130] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+              onClick={() => setIsWaShareOpen(false)}
+            >
+              <div
+                className="w-full max-w-lg rounded-2xl bg-[#09112B] border border-[#D4AF37]/40 shadow-2xl overflow-hidden text-white"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-black/30">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                      <MessageCircle className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-sm text-[#F5E7A3]">Select Items to Share on WhatsApp</h4>
+                      <p className="text-[11px] text-slate-400">
+                        Choose which photos, videos, or ZIP files to send to {(inspectingItem as any).clientName || 'Customer'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsWaShareOpen(false)}
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-5 space-y-4">
+                  {/* Quick Select Filter Buttons */}
+                  {(() => {
+                    const dels: any[] = (inspectingItem as any).deliverables || [];
+                    const photoIds = dels.filter((d) => d.file_type === 'render').map((d) => d.id);
+                    const videoIds = dels.filter((d) => d.file_type === 'video' || d.filename?.toLowerCase().endsWith('.mp4')).map((d) => d.id);
+                    const zipIds = dels.filter((d) => d.file_type !== 'render' && d.file_type !== 'video' && !d.filename?.toLowerCase().endsWith('.mp4')).map((d) => d.id);
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setWaSelectedIds(dels.map((d) => d.id))}
+                          className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono text-[#F5E7A3] cursor-pointer"
+                        >
+                          All ({dels.length})
+                        </button>
+                        {photoIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setWaSelectedIds(photoIds)}
+                            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono text-slate-200 cursor-pointer"
+                          >
+                            Photos ({photoIds.length})
+                          </button>
+                        )}
+                        {videoIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setWaSelectedIds(videoIds)}
+                            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono text-slate-200 cursor-pointer"
+                          >
+                            Videos ({videoIds.length})
+                          </button>
+                        )}
+                        {zipIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setWaSelectedIds(zipIds)}
+                            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono text-slate-200 cursor-pointer"
+                          >
+                            ZIP / CAD ({zipIds.length})
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setWaSelectedIds([])}
+                          className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 text-[11px] font-mono text-slate-400 ml-auto cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Deliverable Checkboxes */}
+                  <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                    {((inspectingItem as any).deliverables || []).length === 0 ? (
+                      <p className="text-xs text-slate-400 text-center py-6">
+                        No uploaded deliverables found for this order.
+                      </p>
+                    ) : (
+                      ((inspectingItem as any).deliverables || []).map((del: any) => {
+                        const checked = waSelectedIds.includes(del.id);
+                        const isVideo = del.file_type === 'video' || del.filename?.toLowerCase().endsWith('.mp4');
+                        const isPhoto = del.file_type === 'render';
+                        return (
+                          <label
+                            key={del.id}
+                            className={`flex items-center gap-3 p-2.5 rounded-xl border cursor-pointer transition-all ${
+                              checked
+                                ? 'bg-emerald-950/40 border-emerald-500/60'
+                                : 'bg-white/5 border-white/10 hover:border-white/25'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setWaSelectedIds((prev) =>
+                                  prev.includes(del.id) ? prev.filter((id) => id !== del.id) : [...prev, del.id]
+                                )
+                              }
+                              className="w-4 h-4 accent-emerald-500 rounded cursor-pointer"
+                            />
+                            <div className="w-10 h-10 rounded-lg bg-black/50 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
+                              {isPhoto && (del.file_url || del.file) ? (
+                                <img
+                                  src={del.file_url || del.file}
+                                  alt={del.filename}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : isVideo ? (
+                                <Film className="w-4 h-4 text-[#D4AF37]" />
+                              ) : (
+                                <Package className="w-4 h-4 text-[#D4AF37]" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-white truncate">{del.filename}</div>
+                              <div className="text-[10px] font-mono text-slate-400 flex items-center gap-2">
+                                <span className="uppercase text-[#F5E7A3]">{del.file_type}</span>
+                                {del.file_size && <span>• {del.file_size}</span>}
+                              </div>
+                            </div>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Customer WhatsApp Number */}
+                  <div>
+                    <label className="block text-[11px] font-mono text-slate-300 mb-1">
+                      Customer WhatsApp Number (with country code)
+                    </label>
+                    <input
+                      type="text"
+                      value={waPhoneInput}
+                      onChange={(e) => setWaPhoneInput(e.target.value)}
+                      placeholder="e.g. 919428061052"
+                      className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+
+                  {waShareError && (
+                    <p className="text-xs text-rose-400 bg-rose-950/40 border border-rose-500/30 rounded-lg px-3 py-2">
+                      {waShareError}
+                    </p>
+                  )}
+                </div>
+
+                <div className="px-5 py-3.5 border-t border-white/10 bg-black/30 flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsWaShareOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-slate-200 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={waSharing || waSelectedIds.length === 0}
+                    onClick={async () => {
+                      const orderId = (inspectingItem as any).rawId || String(inspectingItem.id).replace(/\D/g, '');
+                      if (!orderId || waSelectedIds.length === 0) return;
+                      setWaSharing(true);
+                      setWaShareError(null);
+                      try {
+                        const res = await api.createWhatsAppShareLink(orderId, waSelectedIds);
+                        const shareUrl = `${window.location.origin}/p/${orderId}?s=${encodeURIComponent(res.share_token)}`;
+                        const clientName = (inspectingItem as any).clientName || 'Client';
+                        const selectedDels = ((inspectingItem as any).deliverables || []).filter((d: any) =>
+                          waSelectedIds.includes(d.id)
+                        );
+                        const itemSummary = selectedDels
+                          .map((d: any) => `• ${d.filename} (${String(d.file_type || '').toUpperCase()})`)
+                          .join('\n');
+                        const msg = `Hello ${clientName}, your selected files for "${inspectingItem.title}" are ready:\n${itemSummary}\n\nView & Download:\n${shareUrl}`;
+                        const cleanPhone = waPhoneInput.replace(/\D/g, '');
+                        const waBase = cleanPhone ? `https://wa.me/${cleanPhone}` : 'https://wa.me/';
+                        window.open(`${waBase}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+                        setIsWaShareOpen(false);
+                      } catch (err: any) {
+                        setWaShareError(err?.message || 'Failed to generate WhatsApp share link.');
+                      } finally {
+                        setWaSharing(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg"
+                  >
+                    {waSharing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageCircle className="w-3.5 h-3.5" />}
+                    <span>Share Selected on WhatsApp ({waSelectedIds.length})</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

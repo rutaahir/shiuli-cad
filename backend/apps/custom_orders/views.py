@@ -948,7 +948,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_permissions(self):
-        if self.action in ['download_deliverable_staff_admin', 'public_preview']:
+        if self.action in ['download_deliverable_staff_admin', 'public_preview', 'public_preview_download']:
             return [permissions.AllowAny()]
         return super().get_permissions()
 
@@ -1488,6 +1488,11 @@ class OrderViewSet(viewsets.ModelViewSet):
         if not deliverable:
             return Response({"error": "Deliverable not found."}, status=status.HTTP_404_NOT_FOUND)
 
+        return self._stream_deliverable_response(order, deliverable, inline=False)
+
+    def _stream_deliverable_response(self, order, deliverable, inline=False):
+        disposition = 'inline' if inline else 'attachment'
+
         # 1. Google Drive Streaming
         if deliverable.storage_provider == 'gdrive' and deliverable.drive_file_id:
             try:
@@ -1502,12 +1507,14 @@ class OrderViewSet(viewsets.ModelViewSet):
                     content_type = 'image/jpeg'
                 elif clean_filename.lower().endswith('.png'):
                     content_type = 'image/png'
+                elif clean_filename.lower().endswith('.zip'):
+                    content_type = 'application/zip'
 
                 response = StreamingHttpResponse(
                     stream_file(deliverable.drive_file_id),
                     content_type=content_type
                 )
-                response['Content-Disposition'] = f'attachment; filename="{clean_filename}"'
+                response['Content-Disposition'] = f'{disposition}; filename="{clean_filename}"'
                 response['Access-Control-Expose-Headers'] = 'Content-Disposition'
                 return response
             except Exception as e:
@@ -1526,7 +1533,7 @@ class OrderViewSet(viewsets.ModelViewSet):
                 file_handle = deliverable.file.open('rb')
 
             raw_filename = os.path.basename(deliverable.file.name)
-            clean_filename = raw_filename
+            clean_filename = deliverable.original_filename or raw_filename
             prefix = f"ord_{order.id}_{deliverable.file_type}_"
             if clean_filename.startswith(prefix):
                 clean_filename = clean_filename[len(prefix):]
@@ -1538,9 +1545,15 @@ class OrderViewSet(viewsets.ModelViewSet):
                 content_type = 'video/mp4'
             elif clean_filename.lower().endswith('.stl'):
                 content_type = 'model/stl'
+            elif clean_filename.lower().endswith(('.jpg', '.jpeg')):
+                content_type = 'image/jpeg'
+            elif clean_filename.lower().endswith('.png'):
+                content_type = 'image/png'
+            elif clean_filename.lower().endswith('.zip'):
+                content_type = 'application/zip'
 
             response = FileResponse(file_handle, content_type=content_type)
-            response['Content-Disposition'] = f'attachment; filename="{clean_filename}"'
+            response['Content-Disposition'] = f'{disposition}; filename="{clean_filename}"'
             response['Access-Control-Expose-Headers'] = 'Content-Disposition'
             return response
         except Exception as e:
@@ -1663,8 +1676,54 @@ class OrderViewSet(viewsets.ModelViewSet):
         return Response(StaffOrderSerializer(order, context={'request': request}).data)
 
     # PUBLIC RENDER PREVIEW (Short link /p/<id> for WhatsApp sharing)
+    @action(detail=True, methods=['post'], permission_classes=[IsAdmin], url_path='whatsapp-share-link')
+    def whatsapp_share_link(self, request, pk=None):
+        from django.core import signing
+        order = self.get_object()
+        if getattr(order, 'is_deleted', False):
+            return Response({"error": "Order not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        raw_ids = request.data.get('deliverable_ids', [])
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return Response({"error": "Please select at least one deliverable to share."}, status=status.HTTP_400_BAD_REQUEST)
+
+        clean_ids = [int(i) for i in raw_ids if str(i).isdigit()]
+        valid_ids = list(order.deliverables.filter(id__in=clean_ids).values_list('id', flat=True))
+        if not valid_ids:
+            return Response({"error": "No matching deliverables found for this order."}, status=status.HTTP_400_BAD_REQUEST)
+
+        token = signing.dumps({"order_id": order.id, "ids": valid_ids}, salt="shiuli-wa-share")
+        return Response({"share_token": token, "count": len(valid_ids)})
+
+    @action(detail=True, methods=['get'], permission_classes=[permissions.AllowAny], url_path='public-preview/download/(?P<deliverable_id>[^/.]+)')
+    def public_preview_download(self, request, pk=None, deliverable_id=None):
+        from django.core import signing
+        order = Order.objects.filter(id=pk, is_deleted=False).first()
+        if not order:
+            return Response({"error": "Order preview not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        share_token = request.query_params.get('s', '').strip()
+        if not share_token:
+            return Response({"error": "Missing share token."}, status=status.HTTP_403_FORBIDDEN)
+
+        try:
+            payload = signing.loads(share_token, salt="shiuli-wa-share", max_age=60 * 60 * 24 * 30)
+        except Exception:
+            return Response({"error": "Invalid or expired share link."}, status=status.HTTP_403_FORBIDDEN)
+
+        if payload.get("order_id") != order.id or int(deliverable_id) not in payload.get("ids", []):
+            return Response({"error": "This item is not included in the shared link."}, status=status.HTTP_403_FORBIDDEN)
+
+        deliverable = order.deliverables.filter(id=deliverable_id).first()
+        if not deliverable:
+            return Response({"error": "Deliverable not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        inline = str(request.query_params.get('inline', '')).lower() in ('1', 'true', 'yes')
+        return self._stream_deliverable_response(order, deliverable, inline=inline)
+
     @action(detail=True, methods=['get'], permission_classes=[permissions.AllowAny], url_path='public-preview')
     def public_preview(self, request, pk=None):
+        from django.core import signing
         order = Order.objects.filter(id=pk, is_deleted=False).first()
         if not order:
             return Response({"error": "Order preview not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -1676,29 +1735,71 @@ class OrderViewSet(viewsets.ModelViewSet):
             cat = getattr(order.custom_request, 'category', None)
             title = (cat.name if cat else None) or f"Bespoke CAD Order #{order.id}"
 
+        share_token = request.query_params.get('s', '').strip()
+        items = []
         renders = []
-        for d in order.deliverables.filter(file_type="render").order_by('-created_at'):
-            url = None
-            if d.file:
-                url = request.build_absolute_uri(d.file.url) if request else d.file.url
-            elif getattr(d, 'gdrive_view_link', None):
-                url = d.gdrive_view_link
-            if url:
-                renders.append({
-                    "id": d.id,
-                    "url": url,
-                    "filename": d.file.name.split('/')[-1] if d.file else f"Render_{d.id}.png",
-                })
 
-        if not renders and order.preview_image:
-            url = request.build_absolute_uri(order.preview_image.url) if request else order.preview_image.url
-            renders.append({"id": 0, "url": url, "filename": "Preview.png"})
+        if share_token:
+            try:
+                payload = signing.loads(share_token, salt="shiuli-wa-share", max_age=60 * 60 * 24 * 30)
+            except Exception:
+                return Response({"error": "Invalid or expired share link."}, status=status.HTTP_403_FORBIDDEN)
+
+            if payload.get("order_id") != order.id:
+                return Response({"error": "Invalid share link for this order."}, status=status.HTTP_403_FORBIDDEN)
+
+            selected_ids = payload.get("ids", [])
+            for d in order.deliverables.filter(id__in=selected_ids).order_by('-uploaded_at'):
+                fname = d.original_filename or (os.path.basename(d.file.name) if d.file else f"{d.file_type}_{d.id}")
+                size_bytes = d.file_size_bytes or 0
+                if size_bytes >= 1024 * 1024:
+                    size_str = f"{size_bytes / (1024 * 1024):.1f} MB"
+                elif size_bytes > 0:
+                    size_str = f"{size_bytes / 1024:.1f} KB"
+                else:
+                    size_str = ""
+
+                inline_url = f"/api/orders/{order.id}/public-preview/download/{d.id}/?s={share_token}&inline=1"
+                dl_url = f"/api/orders/{order.id}/public-preview/download/{d.id}/?s={share_token}"
+                if request:
+                    inline_url = request.build_absolute_uri(inline_url)
+                    dl_url = request.build_absolute_uri(dl_url)
+
+                item_obj = {
+                    "id": d.id,
+                    "file_type": d.file_type,
+                    "filename": fname,
+                    "file_size": size_str,
+                    "url": inline_url,
+                    "download_url": dl_url,
+                }
+                items.append(item_obj)
+                if d.file_type == "render":
+                    renders.append({"id": d.id, "url": inline_url, "filename": fname})
+        else:
+            for d in order.deliverables.filter(file_type="render").order_by('-uploaded_at'):
+                url = None
+                if d.file:
+                    url = request.build_absolute_uri(d.file.url) if request else d.file.url
+                elif getattr(d, 'gdrive_view_link', None):
+                    url = d.gdrive_view_link
+                if url:
+                    renders.append({
+                        "id": d.id,
+                        "url": url,
+                        "filename": d.original_filename or (d.file.name.split('/')[-1] if d.file else f"Render_{d.id}.png"),
+                    })
+
+            if not renders and order.preview_image:
+                url = request.build_absolute_uri(order.preview_image.url) if request else order.preview_image.url
+                renders.append({"id": 0, "url": url, "filename": "Preview.png"})
 
         return Response({
             "order_id": order.id,
             "title": title,
             "status": order.status,
             "renders": renders,
+            "items": items,
         })
 
     # STAGE 10 — ADMIN QUALITY APPROVAL

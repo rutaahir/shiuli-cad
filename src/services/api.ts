@@ -694,6 +694,14 @@ class ApiClient {
     });
   }
 
+  async createWhatsAppShareLink(orderId: number | string, deliverableIds: number[]) {
+    this.ensureAdminToken();
+    return await this.request<{ share_token: string; count: number }>(`/orders/${orderId}/whatsapp-share-link/`, {
+      method: 'POST',
+      body: JSON.stringify({ deliverable_ids: deliverableIds }),
+    });
+  }
+
   async adminUpdateOrder(orderId: number | string, orderData: any) {
     this.ensureAdminToken();
     return await this.request<any>(`/orders/${orderId}/admin-update/`, {
