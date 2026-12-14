@@ -62,7 +62,8 @@ export const PublicPreviewPage: React.FC<PublicPreviewPageProps> = ({ orderId, o
         const query = shareToken ? `?s=${encodeURIComponent(shareToken)}` : '';
         const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/public-preview/${query}`);
         if (!res.ok) {
-          throw new Error('Preview not found or no longer available.');
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData?.error || 'This preview link is private or no longer available.');
         }
         const data = await res.json();
         if (active) setPreviewData(data);
@@ -83,7 +84,9 @@ export const PublicPreviewPage: React.FC<PublicPreviewPageProps> = ({ orderId, o
     setActionError(null);
     setActionSuccess(null);
     try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/public-preview/approve/`, {
+      const shareToken = new URLSearchParams(window.location.search).get('s');
+      const query = shareToken ? `?s=${encodeURIComponent(shareToken)}` : '';
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/public-preview/approve/${query}`, {
         method: 'POST',
       });
       const data = await res.json().catch(() => ({}));
@@ -115,7 +118,9 @@ export const PublicPreviewPage: React.FC<PublicPreviewPageProps> = ({ orderId, o
       if (revisionFile) {
         formData.append('reference_image', revisionFile);
       }
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/public-preview/request-revision/`, {
+      const shareToken = new URLSearchParams(window.location.search).get('s');
+      const query = shareToken ? `?s=${encodeURIComponent(shareToken)}` : '';
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/public-preview/request-revision/${query}`, {
         method: 'POST',
         body: formData,
       });

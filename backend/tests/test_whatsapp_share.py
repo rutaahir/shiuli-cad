@@ -72,17 +72,48 @@ class WhatsAppSelectiveShareTest(APITestCase):
         self.assertEqual(dl_video.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_public_preview_approve_and_request_revision(self):
+        self.client.force_authenticate(user=self.admin)
+        token_res = self.client.post(
+            f"/api/orders/{self.order.id}/whatsapp-share-link/",
+            {"deliverable_ids": [self.render_del.id]},
+            format="json",
+        )
+        token = token_res.data["share_token"]
+
+        other_order = Order.objects.create(
+            order_type=Order.OrderType.CUSTOM,
+            total_price="100.00",
+        )
+
         self.client.force_authenticate(user=None)
-        rev_res = self.client.post(
+        # Missing token -> 403
+        no_tok = self.client.get(f"/api/orders/{self.order.id}/public-preview/")
+        self.assertEqual(no_tok.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Token for order 1 used on order 2 -> 403
+        wrong_ord = self.client.get(f"/api/orders/{other_order.id}/public-preview/?s={token}")
+        self.assertEqual(wrong_ord.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Revision without token -> 403
+        no_tok_rev = self.client.post(
             f"/api/orders/{self.order.id}/public-preview/request-revision/",
+            {"comment": "Unauthorized"},
+            format="multipart",
+        )
+        self.assertEqual(no_tok_rev.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Revision with valid token -> 201
+        rev_res = self.client.post(
+            f"/api/orders/{self.order.id}/public-preview/request-revision/?s={token}",
             {"comment": "Please make prongs thinner."},
             format="multipart",
         )
         self.assertEqual(rev_res.status_code, status.HTTP_201_CREATED, rev_res.data)
         self.assertEqual(rev_res.data["revision_number"], 1)
 
+        # Approve with valid token -> 200
         app_res = self.client.post(
-            f"/api/orders/{self.order.id}/public-preview/approve/"
+            f"/api/orders/{self.order.id}/public-preview/approve/?s={token}"
         )
         self.assertEqual(app_res.status_code, status.HTTP_200_OK, app_res.data)
         self.assertTrue(app_res.data["already_approved"])

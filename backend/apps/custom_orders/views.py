@@ -1701,23 +1701,43 @@ class OrderViewSet(viewsets.ModelViewSet):
         token = signing.dumps({"order_id": order.id, "ids": valid_ids}, salt="shiuli-wa-share")
         return Response({"share_token": token, "count": len(valid_ids)})
 
+    def _authorize_public_preview(self, request, order):
+        """Authorize access to /public-preview/ via a valid signed ?s= token bound to order.id,
+        or an authenticated admin/staff/order-owner session."""
+        from django.core import signing
+        share_token = request.query_params.get('s', '').strip()
+        if share_token:
+            try:
+                payload = signing.loads(share_token, salt="shiuli-wa-share", max_age=60 * 60 * 24 * 30)
+            except Exception:
+                return None, Response({"error": "Invalid or expired preview link."}, status=status.HTTP_403_FORBIDDEN)
+            if payload.get("order_id") != order.id:
+                return None, Response({"error": "This preview link does not match this order."}, status=status.HTTP_403_FORBIDDEN)
+            return payload, None
+
+        user = getattr(request, 'user', None)
+        if user and user.is_authenticated:
+            is_admin_or_staff = getattr(user, 'role', None) in ('admin', 'staff') or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False)
+            if is_admin_or_staff or (order.client_id and order.client_id == user.id):
+                return {"order_id": order.id, "ids": None}, None
+
+        return None, Response(
+            {"error": "This preview link is private. Please open the exact link shared by Shiuli CAD Studio."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
     @action(detail=True, methods=['get'], permission_classes=[permissions.AllowAny], url_path='public-preview/download/(?P<deliverable_id>[^/.]+)')
     def public_preview_download(self, request, pk=None, deliverable_id=None):
-        from django.core import signing
         order = Order.objects.filter(id=pk, is_deleted=False).first()
         if not order:
             return Response({"error": "Order preview not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        share_token = request.query_params.get('s', '').strip()
-        if not share_token:
-            return Response({"error": "Missing share token."}, status=status.HTTP_403_FORBIDDEN)
+        payload, err_resp = self._authorize_public_preview(request, order)
+        if err_resp:
+            return err_resp
 
-        try:
-            payload = signing.loads(share_token, salt="shiuli-wa-share", max_age=60 * 60 * 24 * 30)
-        except Exception:
-            return Response({"error": "Invalid or expired share link."}, status=status.HTTP_403_FORBIDDEN)
-
-        if payload.get("order_id") != order.id or int(deliverable_id) not in payload.get("ids", []):
+        allowed_ids = payload.get("ids")
+        if allowed_ids is None or int(deliverable_id) not in allowed_ids:
             return Response({"error": "This item is not included in the shared link."}, status=status.HTTP_403_FORBIDDEN)
 
         deliverable = order.deliverables.filter(id=deliverable_id).first()
@@ -1729,10 +1749,13 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['get'], permission_classes=[permissions.AllowAny], url_path='public-preview')
     def public_preview(self, request, pk=None):
-        from django.core import signing
         order = Order.objects.filter(id=pk, is_deleted=False).first()
         if not order:
             return Response({"error": "Order preview not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        payload, err_resp = self._authorize_public_preview(request, order)
+        if err_resp:
+            return err_resp
 
         title = "Bespoke Jewellery 3D CAD"
         if getattr(order, 'is_file_edit', False) and getattr(order, 'file_edit_request', None):
@@ -1745,15 +1768,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         items = []
         renders = []
 
-        if share_token:
-            try:
-                payload = signing.loads(share_token, salt="shiuli-wa-share", max_age=60 * 60 * 24 * 30)
-            except Exception:
-                return Response({"error": "Invalid or expired share link."}, status=status.HTTP_403_FORBIDDEN)
-
-            if payload.get("order_id") != order.id:
-                return Response({"error": "Invalid share link for this order."}, status=status.HTTP_403_FORBIDDEN)
-
+        if share_token and payload.get("ids") is not None:
             selected_ids = payload.get("ids", [])
             for d in order.deliverables.filter(id__in=selected_ids).order_by('-uploaded_at'):
                 fname = d.original_filename or (os.path.basename(d.file.name) if d.file else f"{d.file_type}_{d.id}")
@@ -1815,6 +1830,9 @@ class OrderViewSet(viewsets.ModelViewSet):
         order = Order.objects.filter(id=pk, is_deleted=False).first()
         if not order:
             return Response({"error": "Order preview not found."}, status=status.HTTP_404_NOT_FOUND)
+        _, err_resp = self._authorize_public_preview(request, order)
+        if err_resp:
+            return err_resp
         self._perform_approve_design_preview(order)
         return Response({
             "message": "3D Design Preview Approved!",
@@ -1827,6 +1845,9 @@ class OrderViewSet(viewsets.ModelViewSet):
         order = Order.objects.filter(id=pk, is_deleted=False).first()
         if not order:
             return Response({"error": "Order preview not found."}, status=status.HTTP_404_NOT_FOUND)
+        _, err_resp = self._authorize_public_preview(request, order)
+        if err_resp:
+            return err_resp
         comment = str(request.data.get('comment', '')).strip()
         if not comment:
             return Response({"error": "Please provide your comments or change instructions."}, status=status.HTTP_400_BAD_REQUEST)
