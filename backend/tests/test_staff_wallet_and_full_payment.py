@@ -122,3 +122,29 @@ class StaffWalletAndFullPaymentTest(APITestCase):
         tx = StaffWalletTransaction.objects.first()
         with self.assertRaises(PermissionError):
             tx.delete()
+
+    def test_custom_requests_list_with_linked_order_returns_200(self):
+        from apps.custom_orders.models import CustomRequest
+        client_user = User.objects.create_user(
+            username="req_client",
+            email="req_client@shiuli.test",
+            password="password123",
+            role=User.Role.CLIENT,
+        )
+        req1 = CustomRequest.objects.create(client=client_user, description="Rings brief")
+        req2 = CustomRequest.objects.create(client=None, contact_name="Walkin", description="Admin brief")
+        Order.objects.create(
+            client=client_user,
+            custom_request=req1,
+            order_type=Order.OrderType.CUSTOM,
+            total_price=Decimal("10.00"),
+        )
+        self.client.force_authenticate(user=self.admin)
+        res = self.client.get("/api/custom-requests/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
+        self.assertEqual(len(res.data), 2)
+
+        self.client.force_authenticate(user=client_user)
+        c_res = self.client.get("/api/custom-requests/")
+        self.assertEqual(c_res.status_code, status.HTTP_200_OK, c_res.data)
+        self.assertEqual(len(c_res.data), 1)

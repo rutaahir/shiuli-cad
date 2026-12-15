@@ -1490,7 +1490,7 @@ class ClientOrderSerializer(serializers.ModelSerializer):
             'is_file_edit', 'assigned_staff',
             'total_price', 'currency', 'total_price_usd', 'status', 'deadline_hours', 'due_at', 'assigned_at',
             'is_overdue', 'payment_stages', 'deliverables', 'preview_image',
-            'quality_approved', 'is_fully_paid', 'download_enabled_by_admin',
+            'quality_approved', 'is_fully_paid', 'customer_approved', 'download_enabled_by_admin',
             'can_download', 'download_count', 'milestones',
             'revision_requests', 'revision_policy', 'created_at'
         ]
