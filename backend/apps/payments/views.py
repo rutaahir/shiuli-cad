@@ -1080,17 +1080,11 @@ class SettlementViewSet(viewsets.ReadOnlyModelViewSet):
             Q(status=Order.Status.PREVIEW_READY, quality_approved=True, balance_paid=True)
         )
         for ord_obj in completed_orders:
-            from decimal import Decimal
-            payout_val = ord_obj.staff_payout_price if ord_obj.staff_payout_price is not None else ord_obj.calculate_staff_payout()
-            Settlement.objects.get_or_create(
-                order=ord_obj,
-                staff=ord_obj.assigned_staff,
-                defaults={
-                    'amount': payout_val,
-                    'amount_paid': Decimal('0.00'),
-                    'status': Settlement.Status.PENDING
-                }
-            )
+            try:
+                from .services import credit_staff_for_approved_order
+                credit_staff_for_approved_order(ord_obj)
+            except Exception:
+                pass
 
         role = getattr(user, 'role', None)
         is_admin = role == 'admin' or getattr(user, 'is_superuser', False)
@@ -1165,6 +1159,235 @@ class SettlementViewSet(viewsets.ReadOnlyModelViewSet):
             "message": f"Successfully recorded payment for {len(updated_records)} settlement(s).",
             "processed_count": len(updated_records),
             "settlements": SettlementSerializer(updated_records, many=True).data
+        })
+
+    def _serialize_wallet_tx(self, tx):
+        return {
+            "id": tx.id,
+            "staff_id": tx.staff_id,
+            "staff_name": tx.staff.get_full_name() or tx.staff.username,
+            "staff_email": tx.staff.email,
+            "tx_type": tx.tx_type,
+            "amount": float(tx.amount),
+            "balance_after": float(tx.balance_after),
+            "order_id": tx.order_id,
+            "payout_request_id": tx.payout_request_id,
+            "payment_method": tx.payment_method,
+            "transaction_ref": tx.transaction_ref,
+            "note": tx.note,
+            "created_by_name": (tx.created_by.get_full_name() or tx.created_by.username) if tx.created_by else "System",
+            "created_at": tx.created_at.isoformat() if tx.created_at else None,
+        }
+
+    def _serialize_payout_req(self, pr):
+        return {
+            "id": pr.id,
+            "staff_id": pr.staff_id,
+            "staff_name": pr.staff.get_full_name() or pr.staff.username,
+            "staff_email": pr.staff.email,
+            "amount": float(pr.amount),
+            "payment_method": pr.payment_method,
+            "payout_details": pr.payout_details,
+            "status": pr.status,
+            "transaction_ref": pr.transaction_ref,
+            "admin_note": pr.admin_note,
+            "processed_by_name": (pr.processed_by.get_full_name() or pr.processed_by.username) if pr.processed_by else None,
+            "created_at": pr.created_at.isoformat() if pr.created_at else None,
+            "processed_at": pr.processed_at.isoformat() if pr.processed_at else None,
+        }
+
+    @action(detail=False, methods=['get'], permission_classes=[IsStaffOrAdmin], url_path='wallet-summary')
+    def wallet_summary(self, request):
+        from decimal import Decimal
+        from .models import StaffPayoutRequest, StaffWalletTransaction
+        from .services import get_staff_wallet_balance
+        from apps.accounts.models import User
+
+        # Ensure completed orders are credited before summarizing
+        self.get_queryset()
+
+        user = request.user
+        role = getattr(user, 'role', None)
+        is_admin = role == 'admin' or getattr(user, 'is_superuser', False)
+
+        if is_admin and not request.query_params.get('mine'):
+            staff_users = User.objects.filter(role=User.Role.STAFF).order_by('first_name', 'username')
+            staff_balances = []
+            for st_user in staff_users:
+                credited, paid_out, available, pending_reqs = get_staff_wallet_balance(st_user)
+                staff_balances.append({
+                    "staff_id": st_user.id,
+                    "staff_name": st_user.get_full_name() or st_user.username,
+                    "staff_email": st_user.email,
+                    "total_credited": float(credited),
+                    "total_paid_out": float(paid_out),
+                    "available_credit": float(available),
+                    "pending_requests_amount": float(pending_reqs),
+                    "max_requestable": float(max(Decimal('0.00'), available - pending_reqs)),
+                })
+
+            payout_reqs = StaffPayoutRequest.objects.select_related('staff', 'processed_by').all()
+            txs = StaffWalletTransaction.objects.select_related('staff', 'created_by').all()[:250]
+            return Response({
+                "role": "admin",
+                "staff_balances": staff_balances,
+                "payout_requests": [self._serialize_payout_req(pr) for pr in payout_reqs],
+                "transactions": [self._serialize_wallet_tx(tx) for tx in txs],
+            })
+
+        credited, paid_out, available, pending_reqs = get_staff_wallet_balance(user)
+        max_req = max(Decimal('0.00'), available - pending_reqs)
+        payout_reqs = StaffPayoutRequest.objects.filter(staff=user).select_related('staff', 'processed_by')
+        txs = StaffWalletTransaction.objects.filter(staff=user).select_related('staff', 'created_by')[:200]
+        return Response({
+            "role": "staff",
+            "total_credited": float(credited),
+            "total_paid_out": float(paid_out),
+            "available_credit": float(available),
+            "pending_requests_amount": float(pending_reqs),
+            "max_requestable": float(max_req),
+            "payout_requests": [self._serialize_payout_req(pr) for pr in payout_reqs],
+            "transactions": [self._serialize_wallet_tx(tx) for tx in txs],
+        })
+
+    @action(detail=False, methods=['post'], permission_classes=[IsStaffOrAdmin], url_path='request-payout')
+    def request_payout(self, request):
+        from decimal import Decimal
+        from .models import StaffPayoutRequest
+        from .services import get_staff_wallet_balance
+        from apps.accounts.models import User
+        from apps.custom_orders.services import create_notification
+
+        try:
+            amount = round(Decimal(str(request.data.get('amount', '0'))), 2)
+        except Exception:
+            return Response({"error": "Invalid payout amount."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if amount <= Decimal('0.00'):
+            return Response({"error": "Payout amount must be greater than $0.00."}, status=status.HTTP_400_BAD_REQUEST)
+
+        _, _, available, pending_reqs = get_staff_wallet_balance(request.user)
+        max_req = max(Decimal('0.00'), available - pending_reqs)
+        if amount > max_req:
+            return Response(
+                {"error": f"Requested amount (${amount:.2f}) exceeds your available requestable credit (${max_req:.2f})."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payment_method = str(request.data.get('payment_method') or 'bank_transfer').strip()
+        payout_details = str(request.data.get('payout_details') or '').strip()
+
+        pr = StaffPayoutRequest.objects.create(
+            staff=request.user,
+            amount=amount,
+            payment_method=payment_method,
+            payout_details=payout_details,
+            status=StaffPayoutRequest.Status.PENDING,
+        )
+
+        staff_label = request.user.get_full_name() or request.user.username
+        for admin_user in User.objects.filter(role=User.Role.ADMIN):
+            create_notification(
+                recipient=admin_user,
+                title=f"Staff Payout Request: ${amount:.2f}",
+                body=f"{staff_label} requested a payout of ${amount:.2f} via {payment_method}.",
+                notification_type="general",
+            )
+
+        return Response({
+            "message": f"Payout request for ${amount:.2f} submitted to Studio Admin.",
+            "payout_request": self._serialize_payout_req(pr),
+        }, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'], permission_classes=[IsAdmin], url_path=r'payout-requests/(?P<req_id>[^/.]+)/pay')
+    def pay_payout_request(self, request, req_id=None):
+        from decimal import Decimal
+        from django.db import transaction as db_tx
+        from .models import StaffPayoutRequest, StaffWalletTransaction
+        from .services import get_staff_wallet_balance
+        from apps.custom_orders.services import create_notification
+
+        transaction_ref = str(request.data.get('transaction_ref') or '').strip()
+        payment_method = str(request.data.get('payment_method') or '').strip()
+        admin_note = str(request.data.get('admin_note') or '').strip()
+
+        with db_tx.atomic():
+            pr = StaffPayoutRequest.objects.select_for_update().filter(id=req_id).first()
+            if not pr:
+                return Response({"error": "Payout request not found."}, status=status.HTTP_404_NOT_FOUND)
+            if pr.status != StaffPayoutRequest.Status.PENDING:
+                return Response({"error": f"This payout request is already {pr.status}."}, status=status.HTTP_400_BAD_REQUEST)
+
+            _, _, available, _ = get_staff_wallet_balance(pr.staff)
+            if pr.amount > available:
+                return Response(
+                    {"error": f"Insufficient staff credit balance (${available:.2f}) for ${pr.amount:.2f} payout."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            method_used = payment_method or pr.payment_method or 'bank_transfer'
+            pr.status = StaffPayoutRequest.Status.PAID
+            pr.payment_method = method_used
+            pr.transaction_ref = transaction_ref
+            pr.admin_note = admin_note
+            pr.processed_by = request.user
+            pr.processed_at = timezone.now()
+            pr.save()
+
+            new_bal = max(Decimal('0.00'), available - pr.amount)
+            tx = StaffWalletTransaction.objects.create(
+                staff=pr.staff,
+                tx_type=StaffWalletTransaction.TxType.PAYOUT,
+                amount=pr.amount,
+                balance_after=new_bal,
+                payout_request=pr,
+                payment_method=method_used,
+                transaction_ref=transaction_ref,
+                note=admin_note or f"Payout Request #{pr.id} paid by Admin",
+                created_by=request.user,
+            )
+
+        create_notification(
+            recipient=pr.staff,
+            title=f"Payout Sent: ${pr.amount:.2f}",
+            body=f"Admin paid your payout request of ${pr.amount:.2f} via {method_used}" + (f" (Ref: {transaction_ref})." if transaction_ref else "."),
+            notification_type="general",
+        )
+
+        return Response({
+            "message": f"Paid ${pr.amount:.2f} to {pr.staff.get_full_name() or pr.staff.username}.",
+            "payout_request": self._serialize_payout_req(pr),
+            "transaction": self._serialize_wallet_tx(tx),
+        })
+
+    @action(detail=False, methods=['post'], permission_classes=[IsAdmin], url_path=r'payout-requests/(?P<req_id>[^/.]+)/reject')
+    def reject_payout_request(self, request, req_id=None):
+        from .models import StaffPayoutRequest
+        from apps.custom_orders.services import create_notification
+
+        pr = StaffPayoutRequest.objects.filter(id=req_id).first()
+        if not pr:
+            return Response({"error": "Payout request not found."}, status=status.HTTP_404_NOT_FOUND)
+        if pr.status != StaffPayoutRequest.Status.PENDING:
+            return Response({"error": f"This payout request is already {pr.status}."}, status=status.HTTP_400_BAD_REQUEST)
+
+        admin_note = str(request.data.get('admin_note') or '').strip()
+        pr.status = StaffPayoutRequest.Status.REJECTED
+        pr.admin_note = admin_note
+        pr.processed_by = request.user
+        pr.processed_at = timezone.now()
+        pr.save()
+
+        create_notification(
+            recipient=pr.staff,
+            title=f"Payout Request Declined (#{pr.id})",
+            body=f"Your payout request of ${pr.amount:.2f} was declined." + (f" Reason: {admin_note}" if admin_note else ""),
+            notification_type="general",
+        )
+
+        return Response({
+            "message": f"Payout request #{pr.id} declined.",
+            "payout_request": self._serialize_payout_req(pr),
         })
 
 

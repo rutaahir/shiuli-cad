@@ -1588,15 +1588,8 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         if order.assigned_staff:
             try:
-                from apps.payments.models import Settlement
-                Settlement.objects.get_or_create(
-                    order=order,
-                    staff=order.assigned_staff,
-                    defaults={
-                        'amount': order.calculate_staff_payout(),
-                        'status': Settlement.Status.PENDING
-                    }
-                )
+                from apps.payments.services import credit_staff_for_approved_order
+                credit_staff_for_approved_order(order, actor=request.user)
             except Exception:
                 pass
 
@@ -1625,15 +1618,8 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         if order.assigned_staff:
             try:
-                from apps.payments.models import Settlement
-                Settlement.objects.get_or_create(
-                    order=order,
-                    staff=order.assigned_staff,
-                    defaults={
-                        'amount': order.calculate_staff_payout(),
-                        'status': Settlement.Status.PENDING
-                    }
-                )
+                from apps.payments.services import credit_staff_for_approved_order
+                credit_staff_for_approved_order(order, actor=request.user)
             except Exception:
                 pass
 
@@ -1866,6 +1852,23 @@ class OrderViewSet(viewsets.ModelViewSet):
             "already_approved": False,
         }, status=status.HTTP_201_CREATED)
 
+    def _sync_and_check_order_fully_paid(self, order):
+        """Marks any $0.00 milestone stages as PAID and returns True if 100% of total_price is paid."""
+        stages = order.payment_stages.all()
+        if stages.exists():
+            zero_unpaid = stages.filter(amount__lte=Decimal('0.00')).exclude(status=OrderPaymentStage.Status.PAID)
+            if zero_unpaid.exists():
+                zero_unpaid.update(status=OrderPaymentStage.Status.PAID, paid_at=timezone.now())
+            unpaid_positive = stages.filter(amount__gt=Decimal('0.00')).exclude(status=OrderPaymentStage.Status.PAID)
+            paid_amt = sum((s.amount for s in stages.filter(status=OrderPaymentStage.Status.PAID)), Decimal('0.00'))
+            if not unpaid_positive.exists() and (paid_amt >= (order.total_price or Decimal('0.00')) or order.advance_paid):
+                if not order.balance_paid:
+                    order.balance_paid = True
+                    order.save(update_fields=['balance_paid'])
+                return True
+            return bool(order.balance_paid)
+        return bool(order.balance_paid)
+
     # STAGE 10 — ADMIN QUALITY APPROVAL
     @action(detail=True, methods=['post'], permission_classes=[IsAdmin], url_path='admin-review')
     def admin_review(self, request, pk=None):
@@ -1876,8 +1879,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         notes = request.data.get('notes', '')
 
         if decision == 'approve':
-            all_stages_paid = not order.payment_stages.exclude(status='paid').exists()
-            if order.balance_paid or all_stages_paid:
+            is_fully_paid = self._sync_and_check_order_fully_paid(order)
+            if is_fully_paid:
                 order.status = Order.Status.COMPLETED
                 order.balance_paid = True
                 order.handed_over_at = timezone.now()
@@ -1891,18 +1894,10 @@ class OrderViewSet(viewsets.ModelViewSet):
                 update_fields.append('handed_over_at')
             order.save(update_fields=update_fields)
 
-            if order.status == Order.Status.COMPLETED and order.assigned_staff:
+            if order.assigned_staff:
                 try:
-                    from apps.payments.models import Settlement
-                    payout_val = order.staff_payout_price if order.staff_payout_price is not None else order.calculate_staff_payout()
-                    Settlement.objects.get_or_create(
-                        order=order,
-                        staff=order.assigned_staff,
-                        defaults={
-                            'amount': payout_val,
-                            'status': Settlement.Status.PENDING
-                        }
-                    )
+                    from apps.payments.services import credit_staff_for_approved_order
+                    credit_staff_for_approved_order(order, actor=request.user)
                 except Exception:
                     pass
 
@@ -2006,17 +2001,23 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     # STAGE 11 — CLIENT 3D DESIGN PREVIEW APPROVAL
     def _perform_approve_design_preview(self, order):
-        from apps.payments.services import approve_design_preview_and_unlock_stage
+        from apps.payments.services import approve_design_preview_and_unlock_stage, credit_staff_for_approved_order
         approve_design_preview_and_unlock_stage(order)
 
-        # If order passed QC and client has no open revisions, complete order and clear craftsman slot
+        # If order passed QC and client has no open revisions, complete order and credit staff if fully paid
         has_open_revisions = order.revision_requests.filter(
             status__in=[RevisionRequest.Status.OPEN, RevisionRequest.Status.IN_PROGRESS]
         ).exists()
-        if order.quality_approved and not has_open_revisions and (order.balance_paid or not order.payment_stages.exclude(status='paid').exists()):
+        is_fully_paid = self._sync_and_check_order_fully_paid(order)
+        if order.quality_approved and not has_open_revisions and is_fully_paid:
             order.status = Order.Status.COMPLETED
             order.handed_over_at = timezone.now()
             order.save(update_fields=['status', 'handed_over_at'])
+            if order.assigned_staff:
+                try:
+                    credit_staff_for_approved_order(order)
+                except Exception:
+                    pass
 
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='approve-design-preview')
     def approve_design_preview(self, request, pk=None):
@@ -2191,15 +2192,14 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         # Require 100% full payment before enabling download
         if target_state:
-            stages = order.payment_stages.all()
-            if stages.exists():
-                unpaid_stages = stages.exclude(status='paid')
-                if unpaid_stages.exists() and not order.balance_paid and order.status != Order.Status.COMPLETED:
+            is_fully_paid = self._sync_and_check_order_fully_paid(order)
+            if not is_fully_paid and order.status != Order.Status.COMPLETED:
+                stages = order.payment_stages.all()
+                if stages.exists():
                     paid_amt = sum(s.amount for s in stages.filter(status='paid'))
                     return Response({
-                        "error": f"Cannot enable CAD download: Client has only paid ₹{paid_amt:,.2f} of ₹{order.total_price:,.2f} across milestone stages. 100% full payment is required before unlocking CAD download."
+                        "error": f"Cannot enable CAD download: Client has only paid ${paid_amt:,.2f} of ${order.total_price:,.2f} across milestone stages. 100% full payment is required before unlocking CAD download."
                     }, status=status.HTTP_400_BAD_REQUEST)
-            elif not order.balance_paid and order.status != Order.Status.COMPLETED:
                 return Response({
                     "error": "Cannot enable CAD download: 100% full payment is required before unlocking CAD download."
                 }, status=status.HTTP_400_BAD_REQUEST)
@@ -2737,6 +2737,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         )
         rem_final = max(Decimal('0.00'), total_price - advance_amount)
         final_pct_val = round((rem_final / total_price) * 100, 2) if total_price > 0 else Decimal('90.00')
+        is_full_upfront = advance_paid and rem_final <= Decimal('0.00')
         OrderPaymentStage.objects.create(
             order=order,
             label="Final CAD Delivery",
@@ -2744,8 +2745,12 @@ class OrderViewSet(viewsets.ModelViewSet):
             amount=rem_final,
             order_index=1,
             trigger_type="on_final_delivery",
-            status=OrderPaymentStage.Status.LOCKED
+            status=OrderPaymentStage.Status.PAID if is_full_upfront else OrderPaymentStage.Status.LOCKED,
+            paid_at=timezone.now() if is_full_upfront else None,
         )
+        if is_full_upfront and not order.balance_paid:
+            order.balance_paid = True
+            order.save(update_fields=['balance_paid'])
 
         if advance_paid:
             Payment.objects.create(

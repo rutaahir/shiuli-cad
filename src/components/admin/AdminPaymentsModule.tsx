@@ -217,6 +217,19 @@ export const AdminPaymentsModule: React.FC = () => {
   const [isSubmittingClientPay, setIsSubmittingClientPay] = useState(false);
   const [isResettingAudit, setIsResettingAudit] = useState(false);
 
+  // Staff Credit Wallets & Payout Requests State
+  const [staffWalletData, setStaffWalletData] = useState<any | null>(null);
+  const [processingPayoutReqId, setProcessingPayoutReqId] = useState<number | null>(null);
+
+  const fetchStaffWalletSummary = async () => {
+    try {
+      const data = await api.getStaffWalletSummary(false);
+      setStaffWalletData(data);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleResetFinancialAudit = async () => {
     const confirmed = window.confirm(
       "⚡ PRODUCTION FRESH START CONFIRMATION:\n\n" +
@@ -254,6 +267,7 @@ export const AdminPaymentsModule: React.FC = () => {
 
   const fetchSettlements = async () => {
     setLoadingSettlements(true);
+    fetchStaffWalletSummary();
     setError(null);
     try {
       await api.ensureAdminToken();
@@ -955,6 +969,163 @@ export const AdminPaymentsModule: React.FC = () => {
       </div>
 
       {activeTab === 'settlements' ? (
+        <div className="space-y-6">
+          {/* Staff Credit Wallets, Payout Requests & Immutable Ledger */}
+          {staffWalletData && (
+            <div className="space-y-4">
+              {/* Staff Credit Balances */}
+              {staffWalletData.staff_balances && staffWalletData.staff_balances.length > 0 && (
+                <div className="bg-white rounded-2xl border border-[#E8D7B7] shadow-sm p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#17243B]">
+                      Staff Credit Wallets (Auto-Credited on Order Approval)
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500">
+                      {staffWalletData.staff_balances.length} Craftsman Accounts
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {staffWalletData.staff_balances.map((sb: any) => (
+                      <div key={sb.staff_id} className="p-3.5 rounded-xl bg-[#FFF9F0] border border-[#E8D7B7] space-y-1">
+                        <div className="font-bold text-xs text-[#17243B]">{sb.staff_name}</div>
+                        <div className="text-[10px] text-slate-500 truncate">{sb.staff_email}</div>
+                        <div className="pt-1 flex items-baseline justify-between font-mono">
+                          <span className="text-[11px] text-slate-600">Available Credit:</span>
+                          <span className="text-sm font-bold text-emerald-700">${Number(sb.available_credit).toFixed(2)}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
+                          <span>Credited: ${Number(sb.total_credited).toFixed(2)}</span>
+                          <span>Paid: ${Number(sb.total_paid_out).toFixed(2)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Pending & Recent Staff Payout Requests */}
+              {staffWalletData.payout_requests && staffWalletData.payout_requests.length > 0 && (
+                <div className="bg-white rounded-2xl border border-[#E8D7B7] shadow-sm overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[#E8D7B7] bg-[#FFF9F0] flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#17243B]">
+                      Staff Payout Requests ({staffWalletData.payout_requests.filter((r: any) => r.status === 'pending').length} Pending)
+                    </span>
+                  </div>
+                  <div className="divide-y divide-[#E8D7B7]/60 max-h-72 overflow-y-auto">
+                    {staffWalletData.payout_requests.map((pr: any) => (
+                      <div key={pr.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                        <div>
+                          <div className="font-bold text-[#17243B]">
+                            {pr.staff_name} — <span className="font-mono text-emerald-700">${Number(pr.amount).toFixed(2)}</span>
+                            <span className="ml-2 text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                              {pr.payment_method}
+                            </span>
+                          </div>
+                          {pr.payout_details && (
+                            <div className="text-[11px] text-slate-600 mt-0.5">Details: {pr.payout_details}</div>
+                          )}
+                          <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                            Requested: {pr.created_at ? new Date(pr.created_at).toLocaleString() : ''}
+                            {pr.transaction_ref ? ` • Ref: ${pr.transaction_ref}` : ''}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {pr.status === 'pending' ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={processingPayoutReqId === pr.id}
+                                onClick={async () => {
+                                  const ref = window.prompt(`Enter Transaction / UTR Reference for $${Number(pr.amount).toFixed(2)} payout to ${pr.staff_name} (optional):`, '');
+                                  if (ref === null) return;
+                                  setProcessingPayoutReqId(pr.id);
+                                  try {
+                                    await api.payStaffPayoutRequest(pr.id, { transaction_ref: ref.trim() });
+                                    await fetchStaffWalletSummary();
+                                  } catch (err: any) {
+                                    alert(err?.message || 'Failed to record payout.');
+                                  } finally {
+                                    setProcessingPayoutReqId(null);
+                                  }
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-[11px] cursor-pointer"
+                              >
+                                {processingPayoutReqId === pr.id ? 'Processing...' : 'Pay & Record'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={processingPayoutReqId === pr.id}
+                                onClick={async () => {
+                                  const reason = window.prompt('Reason for declining payout request (optional):', '');
+                                  if (reason === null) return;
+                                  setProcessingPayoutReqId(pr.id);
+                                  try {
+                                    await api.rejectStaffPayoutRequest(pr.id, reason.trim());
+                                    await fetchStaffWalletSummary();
+                                  } catch (err: any) {
+                                    alert(err?.message || 'Failed to decline payout request.');
+                                  } finally {
+                                    setProcessingPayoutReqId(null);
+                                  }
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px] cursor-pointer"
+                              >
+                                Decline
+                              </button>
+                            </>
+                          ) : (
+                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
+                              pr.status === 'paid'
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : 'bg-rose-100 text-rose-800 border border-rose-300'
+                            }`}>
+                              {pr.status}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Immutable Staff Wallet Transaction History */}
+              {staffWalletData.transactions && staffWalletData.transactions.length > 0 && (
+                <div className="bg-white rounded-2xl border border-[#E8D7B7] shadow-sm overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[#E8D7B7] bg-[#FFF9F0] flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#17243B]">
+                      Immutable Staff Credit &amp; Payout Transaction History ({staffWalletData.transactions.length})
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-500">Permanent Read-Only Ledger</span>
+                  </div>
+                  <div className="divide-y divide-[#E8D7B7]/60 max-h-64 overflow-y-auto">
+                    {staffWalletData.transactions.map((tx: any) => (
+                      <div key={tx.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#17243B] truncate">
+                            {tx.staff_name} — <span className="font-normal text-slate-600">{tx.note}</span>
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-400">
+                            {tx.created_at ? new Date(tx.created_at).toLocaleString() : ''}
+                            {tx.transaction_ref ? ` • Ref: ${tx.transaction_ref}` : ''}
+                            {tx.created_by_name ? ` • By: ${tx.created_by_name}` : ''}
+                          </div>
+                        </div>
+                        <div className="text-right font-mono shrink-0">
+                          <div className={`font-bold ${tx.tx_type === 'credit' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {tx.tx_type === 'credit' ? '+' : '-'}${Number(tx.amount).toFixed(2)}
+                          </div>
+                          <div className="text-[10px] text-slate-500">Bal: ${Number(tx.balance_after).toFixed(2)}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
         <div className="bg-white rounded-2xl border border-[#E8D7B7] shadow-sm overflow-hidden space-y-4">
           <div className="p-4 border-b border-[#E8D7B7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs font-semibold text-[#17243B] flex items-center gap-2">
@@ -1131,6 +1302,7 @@ export const AdminPaymentsModule: React.FC = () => {
               </table>
             </div>
           )}
+        </div>
         </div>
       ) : (
         /* Client Payments Gateway Table with Manual Log Button */

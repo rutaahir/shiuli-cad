@@ -342,5 +342,92 @@ class WalletCreditTransaction(models.Model):
         return f"{self.get_account_type_display()} - {self.get_transaction_type_display()} (${self.amount}) for {self.user.email or self.user.username} [{self.status}]"
 
 
+class StaffPayoutRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending Admin Payment"
+        PAID = "paid", "Paid"
+        REJECTED = "rejected", "Rejected"
+
+    staff = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="staff_payout_requests",
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    payment_method = models.CharField(max_length=50, default="bank_transfer")
+    payout_details = models.TextField(blank=True, default="")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    transaction_ref = models.CharField(max_length=120, blank=True, default="")
+    admin_note = models.TextField(blank=True, default="")
+    processed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="processed_staff_payout_requests",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError("Staff payout requests cannot be deleted.")
+
+    def __str__(self):
+        return f"StaffPayoutRequest #{self.id} ({self.staff.username}: ${self.amount} [{self.status}])"
+
+
+class StaffWalletTransaction(models.Model):
+    class TxType(models.TextChoices):
+        CREDIT = "credit", "Order Approved Credit"
+        PAYOUT = "payout", "Admin Payout"
+
+    staff = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="staff_wallet_transactions",
+    )
+    tx_type = models.CharField(max_length=20, choices=TxType.choices)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    balance_after = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    order = models.ForeignKey(
+        Order,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="staff_wallet_transactions",
+    )
+    payout_request = models.ForeignKey(
+        StaffPayoutRequest,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="wallet_transactions",
+    )
+    payment_method = models.CharField(max_length=50, blank=True, default="")
+    transaction_ref = models.CharField(max_length=120, blank=True, default="")
+    note = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="created_staff_wallet_transactions",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError("Staff wallet transaction history is immutable and cannot be deleted.")
+
+    def __str__(self):
+        return f"StaffWalletTx #{self.id} ({self.staff.username}: {self.tx_type} ${self.amount}, Bal: ${self.balance_after})"
+
+
+
 
 

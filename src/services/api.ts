@@ -702,6 +702,40 @@ class ApiClient {
     });
   }
 
+  // Staff Credit Wallet & Payout Request Endpoints
+  async getStaffWalletSummary(mine = false) {
+    if (!mine) {
+      this.ensureAdminToken();
+    }
+    return await this.request<any>(`/settlements/wallet-summary/${mine ? '?mine=1' : ''}`);
+  }
+
+  async requestStaffPayout(data: { amount: number; payment_method: string; payout_details?: string }) {
+    return await this.request<any>('/settlements/request-payout/', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async payStaffPayoutRequest(
+    reqId: number,
+    data: { transaction_ref?: string; payment_method?: string; admin_note?: string }
+  ) {
+    this.ensureAdminToken();
+    return await this.request<any>(`/settlements/payout-requests/${reqId}/pay/`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async rejectStaffPayoutRequest(reqId: number, admin_note?: string) {
+    this.ensureAdminToken();
+    return await this.request<any>(`/settlements/payout-requests/${reqId}/reject/`, {
+      method: 'POST',
+      body: JSON.stringify({ admin_note: admin_note || '' }),
+    });
+  }
+
   async adminUpdateOrder(orderId: number | string, orderData: any) {
     this.ensureAdminToken();
     return await this.request<any>(`/orders/${orderId}/admin-update/`, {

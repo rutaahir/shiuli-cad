@@ -1,0 +1,124 @@
+from decimal import Decimal
+from django.contrib.auth import get_user_model
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from apps.custom_orders.models import Order
+from apps.payments.models import OrderPaymentStage, StaffWalletTransaction
+
+User = get_user_model()
+
+
+class StaffWalletAndFullPaymentTest(APITestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="admin_wallet",
+            email="admin_wallet@shiuli.test",
+            password="password123",
+            role=User.Role.ADMIN,
+            is_staff=True,
+        )
+        self.staff = User.objects.create_user(
+            username="staff_wallet",
+            email="staff_wallet@shiuli.test",
+            password="password123",
+            role=User.Role.STAFF,
+        )
+
+    def test_zero_dollar_stage_does_not_block_completion_or_download_unlock(self):
+        order = Order.objects.create(
+            order_type=Order.OrderType.CUSTOM,
+            assigned_staff=self.staff,
+            total_price=Decimal("2.00"),
+            currency="USD",
+            staff_payout_price=Decimal("1.60"),
+            advance_amount=Decimal("2.00"),
+            advance_paid=True,
+            balance_paid=False,
+            status=Order.Status.PENDING_REVIEW,
+        )
+        OrderPaymentStage.objects.create(
+            order=order,
+            label="Booking Confirmation Deposit",
+            percentage=Decimal("100.00"),
+            amount=Decimal("2.00"),
+            order_index=0,
+            trigger_type="immediate",
+            status=OrderPaymentStage.Status.PAID,
+        )
+        OrderPaymentStage.objects.create(
+            order=order,
+            label="Final CAD Delivery",
+            percentage=Decimal("0.00"),
+            amount=Decimal("0.00"),
+            order_index=1,
+            trigger_type="on_final_delivery",
+            status=OrderPaymentStage.Status.DUE,
+        )
+
+        self.client.force_authenticate(user=self.admin)
+        rev_res = self.client.post(f"/api/orders/{order.id}/admin-review/", {"decision": "approve"}, format="json")
+        self.assertEqual(rev_res.status_code, status.HTTP_200_OK, rev_res.data)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.COMPLETED)
+        self.assertTrue(order.balance_paid)
+
+        dl_res = self.client.post(f"/api/orders/{order.id}/toggle-download-permission/", {"enabled": True}, format="json")
+        self.assertEqual(dl_res.status_code, status.HTTP_200_OK, dl_res.data)
+        self.assertTrue(dl_res.data["download_enabled_by_admin"])
+
+    def test_staff_credit_payout_request_and_immutability(self):
+        order = Order.objects.create(
+            order_type=Order.OrderType.CUSTOM,
+            assigned_staff=self.staff,
+            total_price=Decimal("125.00"),
+            currency="USD",
+            staff_payout_price=Decimal("100.00"),
+            advance_amount=Decimal("125.00"),
+            advance_paid=True,
+            balance_paid=True,
+            status=Order.Status.PENDING_REVIEW,
+        )
+        self.client.force_authenticate(user=self.admin)
+        rev_res = self.client.post(f"/api/orders/{order.id}/admin-review/", {"decision": "approve"}, format="json")
+        self.assertEqual(rev_res.status_code, status.HTTP_200_OK, rev_res.data)
+
+        # Staff checks wallet summary -> $100.00 available credit
+        self.client.force_authenticate(user=self.staff)
+        sum_res = self.client.get("/api/settlements/wallet-summary/?mine=1")
+        self.assertEqual(sum_res.status_code, status.HTTP_200_OK, sum_res.data)
+        self.assertEqual(sum_res.data["available_credit"], 100.0)
+        self.assertEqual(sum_res.data["max_requestable"], 100.0)
+
+        # Over-limit request -> 400
+        bad_req = self.client.post("/api/settlements/request-payout/", {"amount": 150, "payment_method": "upi"}, format="json")
+        self.assertEqual(bad_req.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Valid custom request ($60.00) -> 201
+        ok_req = self.client.post(
+            "/api/settlements/request-payout/",
+            {"amount": 60, "payment_method": "upi", "payout_details": "staff@upi"},
+            format="json",
+        )
+        self.assertEqual(ok_req.status_code, status.HTTP_201_CREATED, ok_req.data)
+        req_id = ok_req.data["payout_request"]["id"]
+
+        # Admin pays the request
+        self.client.force_authenticate(user=self.admin)
+        pay_res = self.client.post(
+            f"/api/settlements/payout-requests/{req_id}/pay/",
+            {"transaction_ref": "UTR998877"},
+            format="json",
+        )
+        self.assertEqual(pay_res.status_code, status.HTTP_200_OK, pay_res.data)
+
+        # Staff remaining balance should be $40.00
+        self.client.force_authenticate(user=self.staff)
+        after_res = self.client.get("/api/settlements/wallet-summary/?mine=1")
+        self.assertEqual(after_res.data["available_credit"], 40.0)
+        self.assertEqual(len(after_res.data["transactions"]), 2)
+
+        # Immutable check: deleting a StaffWalletTransaction raises PermissionError
+        tx = StaffWalletTransaction.objects.first()
+        with self.assertRaises(PermissionError):
+            tx.delete()

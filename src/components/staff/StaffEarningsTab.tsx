@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StaffEarningsRecord, StaffMember } from '../../types';
+import { api } from '../../services/api';
 import {
   Coins,
   CheckCircle2,
@@ -30,6 +31,57 @@ export const StaffEarningsTab: React.FC<StaffEarningsTabProps> = ({
   onRefresh,
 }) => {
   const [selectedVoucher, setSelectedVoucher] = useState<StaffEarningsRecord | null>(null);
+  const [walletSummary, setWalletSummary] = useState<any | null>(null);
+  const [loadingWallet, setLoadingWallet] = useState<boolean>(false);
+  const [showPayoutForm, setShowPayoutForm] = useState<boolean>(false);
+  const [payoutAmount, setPayoutAmount] = useState<string>('');
+  const [payoutMethod, setPayoutMethod] = useState<string>('bank_transfer');
+  const [payoutDetails, setPayoutDetails] = useState<string>('');
+  const [submittingPayout, setSubmittingPayout] = useState<boolean>(false);
+  const [payoutMsg, setPayoutMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const loadWalletSummary = async () => {
+    setLoadingWallet(true);
+    try {
+      const data = await api.getStaffWalletSummary(true);
+      setWalletSummary(data);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingWallet(false);
+    }
+  };
+
+  useEffect(() => {
+    loadWalletSummary();
+  }, []);
+
+  const handleRequestPayoutSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = parseFloat(payoutAmount);
+    if (!num || num <= 0) {
+      setPayoutMsg({ type: 'error', text: 'Please enter a valid payout amount greater than $0.' });
+      return;
+    }
+    setSubmittingPayout(true);
+    setPayoutMsg(null);
+    try {
+      const res = await api.requestStaffPayout({
+        amount: num,
+        payment_method: payoutMethod,
+        payout_details: payoutDetails.trim(),
+      });
+      setPayoutMsg({ type: 'success', text: res?.message || 'Payout request submitted to Admin.' });
+      setPayoutAmount('');
+      setPayoutDetails('');
+      setShowPayoutForm(false);
+      await loadWalletSummary();
+    } catch (err: any) {
+      setPayoutMsg({ type: 'error', text: err?.message || 'Failed to submit payout request.' });
+    } finally {
+      setSubmittingPayout(false);
+    }
+  };
 
   const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -100,12 +152,15 @@ export const StaffEarningsTab: React.FC<StaffEarningsTabProps> = ({
         <div className="flex items-center gap-2.5 flex-wrap">
           {onRefresh && (
             <button
-              onClick={onRefresh}
-              disabled={loading}
+              onClick={() => {
+                onRefresh();
+                loadWalletSummary();
+              }}
+              disabled={loading || loadingWallet}
               className="p-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer shadow-2xs disabled:opacity-50"
               title="Refresh Live Settlements"
             >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#17345C]' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${loading || loadingWallet ? 'animate-spin text-[#17345C]' : ''}`} />
             </button>
           )}
 
@@ -171,6 +226,184 @@ export const StaffEarningsTab: React.FC<StaffEarningsTabProps> = ({
           </p>
         </div>
       </div>
+
+      {/* Staff Credit Wallet & Custom Payout Request Card */}
+      <div className="bg-gradient-to-r from-[#09112B] via-[#12204D] to-[#09112B] text-white rounded-2xl border border-[#D4AF37]/50 p-6 shadow-xl space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#D4AF37] text-[#09112B] text-[10px] font-mono font-black uppercase tracking-wider">
+                Staff Credit Wallet
+              </span>
+              <span className="text-[11px] font-mono text-[#F5E7A3]">
+                Credited automatically when orders are approved
+              </span>
+            </div>
+            <div className="flex items-baseline gap-4 pt-1 flex-wrap">
+              <div>
+                <div className="text-[11px] text-slate-300 font-mono">Available Credit</div>
+                <div className="font-serif text-3xl font-bold text-[#F5E7A3] font-mono">
+                  ${Number(walletSummary?.available_credit ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+              </div>
+              <div className="text-xs font-mono text-slate-300 space-y-0.5 border-l border-white/15 pl-4">
+                <div>Total Credited: <strong className="text-emerald-300">${Number(walletSummary?.total_credited ?? 0).toFixed(2)}</strong></div>
+                <div>Total Paid Out: <strong className="text-white">${Number(walletSummary?.total_paid_out ?? 0).toFixed(2)}</strong></div>
+                {Number(walletSummary?.pending_requests_amount ?? 0) > 0 && (
+                  <div>Pending Requests: <strong className="text-amber-300">${Number(walletSummary.pending_requests_amount).toFixed(2)}</strong></div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={Number(walletSummary?.max_requestable ?? 0) <= 0}
+              onClick={() => {
+                setPayoutMsg(null);
+                setPayoutAmount(String(walletSummary?.max_requestable ?? ''));
+                setShowPayoutForm((prev) => !prev);
+              }}
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5E7A3] text-[#09112B] font-bold text-xs uppercase tracking-wider shadow-lg hover:brightness-110 disabled:opacity-40 cursor-pointer flex items-center gap-2"
+            >
+              <Banknote className="w-4 h-4" />
+              <span>{showPayoutForm ? 'Close Payout Form' : 'Request Payout'}</span>
+            </button>
+          </div>
+        </div>
+
+        {payoutMsg && (
+          <div className={`p-3 rounded-xl text-xs border ${
+            payoutMsg.type === 'success'
+              ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+              : 'bg-rose-950/60 border-rose-500/40 text-rose-200'
+          }`}>
+            {payoutMsg.text}
+          </div>
+        )}
+
+        {showPayoutForm && (
+          <form onSubmit={handleRequestPayoutSubmit} className="pt-4 border-t border-white/15 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+            <div>
+              <label className="block text-[11px] font-mono text-[#F5E7A3] mb-1">
+                Amount (Max ${Number(walletSummary?.max_requestable ?? 0).toFixed(2)}) *
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={Number(walletSummary?.max_requestable ?? 0)}
+                required
+                value={payoutAmount}
+                onChange={(e) => setPayoutAmount(e.target.value)}
+                placeholder="e.g. 50.00"
+                className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/20 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-mono text-[#F5E7A3] mb-1">Payment Method</label>
+              <select
+                value={payoutMethod}
+                onChange={(e) => setPayoutMethod(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/20 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+              >
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="upi">UPI / QR</option>
+                <option value="cash">Studio Cash</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-mono text-[#F5E7A3] mb-1">UPI ID / Bank Note (Optional)</label>
+              <input
+                type="text"
+                value={payoutDetails}
+                onChange={(e) => setPayoutDetails(e.target.value)}
+                placeholder="e.g. name@upi or account note"
+                className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/20 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={submittingPayout}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs uppercase tracking-wider cursor-pointer"
+            >
+              {submittingPayout ? 'Submitting...' : 'Submit Request'}
+            </button>
+          </form>
+        )}
+      </div>
+
+      {/* Payout Requests & Immutable Transaction History */}
+      {walletSummary && (walletSummary.payout_requests?.length > 0 || walletSummary.transactions?.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Payout Requests */}
+          <div className="bg-white rounded-2xl border border-[#E8D7B7] shadow-sm overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E8D7B7] bg-[#FFF9F0] flex items-center justify-between">
+              <span className="font-bold text-xs text-[#17243B] uppercase tracking-wider">My Payout Requests</span>
+              <span className="text-[11px] font-mono text-[#6B7280]">{walletSummary.payout_requests?.length || 0}</span>
+            </div>
+            <div className="divide-y divide-[#E8D7B7]/60 max-h-72 overflow-y-auto">
+              {(walletSummary.payout_requests || []).length === 0 ? (
+                <p className="p-5 text-xs text-slate-500 text-center">No payout requests submitted yet.</p>
+              ) : (
+                walletSummary.payout_requests.map((pr: any) => (
+                  <div key={pr.id} className="p-4 flex items-center justify-between gap-3 text-xs">
+                    <div>
+                      <div className="font-bold text-[#17243B] font-mono">${Number(pr.amount).toFixed(2)} • <span className="uppercase">{pr.payment_method}</span></div>
+                      <div className="text-[11px] text-slate-500">
+                        {pr.created_at ? new Date(pr.created_at).toLocaleString() : ''}
+                        {pr.transaction_ref ? ` • Ref: ${pr.transaction_ref}` : ''}
+                      </div>
+                      {pr.admin_note && <div className="text-[11px] text-slate-600 italic mt-0.5">{pr.admin_note}</div>}
+                    </div>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
+                      pr.status === 'paid'
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                        : pr.status === 'rejected'
+                        ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                        : 'bg-amber-100 text-amber-800 border border-amber-300'
+                    }`}>
+                      {pr.status}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Immutable Transaction History */}
+          <div className="bg-white rounded-2xl border border-[#E8D7B7] shadow-sm overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E8D7B7] bg-[#FFF9F0] flex items-center justify-between">
+              <span className="font-bold text-xs text-[#17243B] uppercase tracking-wider">Immutable Credit &amp; Payout Ledger</span>
+              <span className="text-[11px] font-mono text-[#6B7280]">{walletSummary.transactions?.length || 0}</span>
+            </div>
+            <div className="divide-y divide-[#E8D7B7]/60 max-h-72 overflow-y-auto">
+              {(walletSummary.transactions || []).length === 0 ? (
+                <p className="p-5 text-xs text-slate-500 text-center">No wallet transactions recorded yet.</p>
+              ) : (
+                walletSummary.transactions.map((tx: any) => (
+                  <div key={tx.id} className="p-4 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#17243B] truncate">{tx.note || (tx.tx_type === 'credit' ? 'Order Credit' : 'Admin Payout')}</div>
+                      <div className="text-[11px] text-slate-500 font-mono">
+                        {tx.created_at ? new Date(tx.created_at).toLocaleString() : ''}
+                        {tx.transaction_ref ? ` • Ref: ${tx.transaction_ref}` : ''}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 font-mono">
+                      <div className={`font-bold ${tx.tx_type === 'credit' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {tx.tx_type === 'credit' ? '+' : '-'}${Number(tx.amount).toFixed(2)}
+                      </div>
+                      <div className="text-[10px] text-slate-500">Bal: ${Number(tx.balance_after).toFixed(2)}</div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Live Settlement History Breakdown Table */}
       <div className="bg-white border border-[#E8D7B7] rounded-2xl overflow-hidden shadow-sm">

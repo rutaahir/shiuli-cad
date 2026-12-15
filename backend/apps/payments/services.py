@@ -340,6 +340,101 @@ def approve_design_preview_and_unlock_stage(order):
             )
 
 
+def get_staff_wallet_balance(staff):
+    """Returns (total_credited, total_paid_out, available_credit, pending_requests_amount) in USD."""
+    from decimal import Decimal
+    from django.db.models import Sum
+    from .models import StaffWalletTransaction, StaffPayoutRequest
+
+    credited = (
+        StaffWalletTransaction.objects.filter(
+            staff=staff, tx_type=StaffWalletTransaction.TxType.CREDIT
+        ).aggregate(total=Sum('amount'))['total']
+        or Decimal('0.00')
+    )
+    paid_out = (
+        StaffWalletTransaction.objects.filter(
+            staff=staff, tx_type=StaffWalletTransaction.TxType.PAYOUT
+        ).aggregate(total=Sum('amount'))['total']
+        or Decimal('0.00')
+    )
+    available = max(Decimal('0.00'), credited - paid_out)
+    pending_reqs = (
+        StaffPayoutRequest.objects.filter(
+            staff=staff, status=StaffPayoutRequest.Status.PENDING
+        ).aggregate(total=Sum('amount'))['total']
+        or Decimal('0.00')
+    )
+    return credited, paid_out, available, pending_reqs
+
+
+def credit_staff_for_approved_order(order, actor=None):
+    """
+    Idempotently credits the assigned staff member's wallet when an order is approved.
+    Also ensures a Settlement record exists for backward compatibility.
+    """
+    if not order or not order.assigned_staff:
+        return None
+
+    from decimal import Decimal
+    from .models import Settlement, StaffWalletTransaction
+    from apps.custom_orders.serializers import get_usd_to_inr_rate
+
+    with transaction.atomic():
+        # Idempotency guard: never double-credit the same order
+        existing_tx = StaffWalletTransaction.objects.filter(
+            staff=order.assigned_staff,
+            order=order,
+            tx_type=StaffWalletTransaction.TxType.CREDIT,
+        ).first()
+        if existing_tx:
+            return existing_tx
+
+        raw_payout = order.staff_payout_price if order.staff_payout_price is not None else order.calculate_staff_payout()
+        raw_payout = Decimal(str(raw_payout or '0.00'))
+        curr = (getattr(order, 'currency', 'USD') or 'USD').upper()
+        if curr == 'USD' or float(raw_payout) <= 500:
+            usd_amount = round(raw_payout, 2)
+        else:
+            rate = Decimal(str(get_usd_to_inr_rate() or 84.0))
+            usd_amount = round(raw_payout / rate, 2)
+
+        if usd_amount <= Decimal('0.00'):
+            return None
+
+        Settlement.objects.get_or_create(
+            order=order,
+            staff=order.assigned_staff,
+            defaults={
+                'amount': usd_amount,
+                'amount_paid': Decimal('0.00'),
+                'status': Settlement.Status.PENDING,
+            },
+        )
+
+        _, _, current_bal, _ = get_staff_wallet_balance(order.assigned_staff)
+        new_bal = current_bal + usd_amount
+
+        tx = StaffWalletTransaction.objects.create(
+            staff=order.assigned_staff,
+            tx_type=StaffWalletTransaction.TxType.CREDIT,
+            amount=usd_amount,
+            balance_after=new_bal,
+            order=order,
+            note=f"Order #{order.id} approved — staff share credited (+${usd_amount:.2f})",
+            created_by=actor,
+        )
+
+        create_notification(
+            recipient=order.assigned_staff,
+            title=f"Credit Added: +${usd_amount:.2f} (Order #{order.id})",
+            body=f"Order #{order.id} has been approved. ${usd_amount:.2f} has been credited to your staff wallet (Available Balance: ${new_bal:.2f}).",
+            notification_type="order_approved",
+            related_order=order,
+        )
+        return tx
+
+
 class PaymentGatewayInterface(ABC):
     @abstractmethod
     def create_payment_session(self, order, payment_type, amount):
