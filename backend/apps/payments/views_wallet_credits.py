@@ -746,6 +746,59 @@ def checkout_with_wallet(request):
             "download_url": f"/download/{token_str}/"
         }, status=status.HTTP_200_OK)
 
+    # Case B0: Full Remaining Balance Settlement for an Order via Wallet
+    elif purchase_type == 'order_full_payment':
+        order_id = request.data.get('order_id')
+        if not order_id:
+            return Response({"error": "order_id is required."}, status=status.HTTP_400_BAD_REQUEST)
+        order = Order.objects.filter(id=order_id, client=request.user, is_deleted=False).first()
+        if not order:
+            return Response({"error": "Order not found or not owned by user."}, status=status.HTTP_404_NOT_FOUND)
+
+        unpaid_stages = list(order.payment_stages.exclude(status=OrderPaymentStage.Status.PAID).order_by('order_index'))
+        if unpaid_stages:
+            raw_amt = sum((Decimal(str(s.amount)) for s in unpaid_stages), Decimal('0.00'))
+        elif not order.balance_paid:
+            raw_amt = Decimal(str(order.total_price or '0.00'))
+        else:
+            return Response({"error": "Order is already fully paid."}, status=status.HTTP_400_BAD_REQUEST)
+
+        curr = (getattr(order, 'currency', 'INR') or 'INR').upper()
+        req_usd = round(raw_amt, 2) if (curr == 'USD' or float(raw_amt) <= 500) else round(raw_amt / _live_usd_inr(), 2)
+        if wallet.balance < req_usd:
+            return Response({
+                "error": f"Insufficient wallet balance. Required ${req_usd:.2f} USD, Wallet has ${wallet.balance:.2f} USD.",
+                "required": float(req_usd),
+                "current_balance": float(wallet.balance),
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        wallet.balance -= req_usd
+        wallet.save(update_fields=['balance', 'updated_at'])
+
+        for st in unpaid_stages:
+            process_stage_payment_success(st)
+        if not unpaid_stages:
+            order.advance_paid = True
+            order.balance_paid = True
+            order.save(update_fields=['advance_paid', 'balance_paid'])
+
+        WalletCreditTransaction.objects.create(
+            user=request.user,
+            account_type=WalletCreditTransaction.AccountType.WALLET,
+            transaction_type=WalletCreditTransaction.TransactionType.WALLET_SPEND,
+            amount=req_usd,
+            running_balance=wallet.balance,
+            reference_order=order,
+            payment_method="wallet",
+            status=WalletCreditTransaction.Status.COMPLETED,
+            notes=f"Full remaining balance settled via Wallet for Order #{order.id}"
+        )
+        return Response({
+            "message": f"Successfully settled Order #{order.id} using wallet!",
+            "new_balance": float(wallet.balance),
+            "order_id": order.id,
+        }, status=status.HTTP_200_OK)
+
     # Case B: Custom Order Milestone Stage or Order Settlement
     elif purchase_type in ('order_stage', 'order', 'custom_order'):
         stage_id = request.data.get('stage_id')
@@ -769,7 +822,9 @@ def checkout_with_wallet(request):
         if stage.status == OrderPaymentStage.Status.PAID:
             return Response({"error": "This stage has already been paid."}, status=status.HTTP_400_BAD_REQUEST)
 
-        stage_usd = round(Decimal(str(stage.amount)) / _live_usd_inr(), 2)
+        curr = (getattr(stage.order, 'currency', 'INR') or 'INR').upper()
+        raw_stage_amt = Decimal(str(stage.amount))
+        stage_usd = round(raw_stage_amt, 2) if (curr == 'USD' or float(raw_stage_amt) <= 500) else round(raw_stage_amt / _live_usd_inr(), 2)
         if wallet.balance < stage_usd:
             return Response({
                 "error": f"Insufficient wallet balance. Stage amount is ${stage_usd:.2f} USD, but your wallet has ${wallet.balance:.2f} USD.",
@@ -954,6 +1009,60 @@ def checkout_with_credit(request):
             "download_url": f"/download/{token_str}/"
         }, status=status.HTTP_200_OK)
 
+    # Case B0: Full Remaining Balance Settlement for an Order on Corporate Credit
+    elif purchase_type == 'order_full_payment':
+        order_id = request.data.get('order_id')
+        if not order_id:
+            return Response({"error": "order_id is required."}, status=status.HTTP_400_BAD_REQUEST)
+        order = Order.objects.filter(id=order_id, client=request.user, is_deleted=False).first()
+        if not order:
+            return Response({"error": "Order not found or not owned by user."}, status=status.HTTP_404_NOT_FOUND)
+
+        unpaid_stages = list(order.payment_stages.exclude(status=OrderPaymentStage.Status.PAID).order_by('order_index'))
+        if unpaid_stages:
+            raw_amt = sum((Decimal(str(s.amount)) for s in unpaid_stages), Decimal('0.00'))
+        elif not order.balance_paid:
+            raw_amt = Decimal(str(order.total_price or '0.00'))
+        else:
+            return Response({"error": "Order is already fully paid."}, status=status.HTTP_400_BAD_REQUEST)
+
+        curr = (getattr(order, 'currency', 'INR') or 'INR').upper()
+        req_usd = round(raw_amt, 2) if (curr == 'USD' or float(raw_amt) <= 500) else round(raw_amt / _live_usd_inr(), 2)
+        if credit_account.available_credit < req_usd:
+            return Response({
+                "error": f"Credit limit exceeded. Required ${req_usd:.2f} USD, Available Credit: ${credit_account.available_credit:.2f} USD.",
+                "required": float(req_usd),
+                "available_credit": float(credit_account.available_credit),
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        credit_account.used_credit += req_usd
+        credit_account.save(update_fields=['used_credit', 'updated_at'])
+
+        for st in unpaid_stages:
+            process_stage_payment_success(st)
+        if not unpaid_stages:
+            order.advance_paid = True
+            order.balance_paid = True
+            order.save(update_fields=['advance_paid', 'balance_paid'])
+
+        WalletCreditTransaction.objects.create(
+            user=request.user,
+            account_type=WalletCreditTransaction.AccountType.CREDIT,
+            transaction_type=WalletCreditTransaction.TransactionType.CREDIT_SPEND,
+            amount=req_usd,
+            running_balance=credit_account.available_credit,
+            reference_order=order,
+            payment_method="corporate_credit",
+            status=WalletCreditTransaction.Status.COMPLETED,
+            notes=f"Full remaining balance settled on credit for Order #{order.id}"
+        )
+        return Response({
+            "message": f"Successfully settled Order #{order.id} on Corporate Credit!",
+            "used_credit": float(credit_account.used_credit),
+            "available_credit": float(credit_account.available_credit),
+            "order_id": order.id,
+        }, status=status.HTTP_200_OK)
+
     # Case B: Custom Order Milestone Stage or Order Settlement
     elif purchase_type in ('order_stage', 'order', 'custom_order'):
         stage_id = request.data.get('stage_id')
@@ -977,7 +1086,9 @@ def checkout_with_credit(request):
         if stage.status == OrderPaymentStage.Status.PAID:
             return Response({"error": "This stage has already been paid."}, status=status.HTTP_400_BAD_REQUEST)
 
-        stage_usd = round(Decimal(str(stage.amount)) / _live_usd_inr(), 2)
+        curr = (getattr(stage.order, 'currency', 'INR') or 'INR').upper()
+        raw_stage_amt = Decimal(str(stage.amount))
+        stage_usd = round(raw_stage_amt, 2) if (curr == 'USD' or float(raw_stage_amt) <= 500) else round(raw_stage_amt / _live_usd_inr(), 2)
         if credit_account.available_credit < stage_usd:
             return Response({
                 "error": f"Credit limit exceeded. Stage amount is ${stage_usd:.2f} USD, but available credit is ${credit_account.available_credit:.2f} USD.",

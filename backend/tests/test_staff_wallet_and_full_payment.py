@@ -148,3 +148,57 @@ class StaffWalletAndFullPaymentTest(APITestCase):
         c_res = self.client.get("/api/custom-requests/")
         self.assertEqual(c_res.status_code, status.HTTP_200_OK, c_res.data)
         self.assertEqual(len(c_res.data), 1)
+
+    def test_order_full_payment_remaining_50_percent_with_credit(self):
+        from apps.payments.models import ClientCreditAccount
+        client_user = User.objects.create_user(
+            username="credit_client",
+            email="credit_client@shiuli.test",
+            password="password123",
+            role=User.Role.CLIENT,
+        )
+        ClientCreditAccount.objects.create(
+            user=client_user,
+            credit_limit=Decimal("100.00"),
+            used_credit=Decimal("0.00"),
+            status=ClientCreditAccount.Status.ACTIVE,
+        )
+        order = Order.objects.create(
+            client=client_user,
+            order_type=Order.OrderType.CUSTOM,
+            total_price=Decimal("9.00"),
+            currency="USD",
+            advance_amount=Decimal("4.50"),
+            advance_paid=True,
+            balance_paid=False,
+            status=Order.Status.PREVIEW_READY,
+        )
+        OrderPaymentStage.objects.create(
+            order=order,
+            label="50% Advance",
+            percentage=Decimal("50.00"),
+            amount=Decimal("4.50"),
+            order_index=0,
+            trigger_type="immediate",
+            status=OrderPaymentStage.Status.PAID,
+        )
+        OrderPaymentStage.objects.create(
+            order=order,
+            label="50% Final Balance",
+            percentage=Decimal("50.00"),
+            amount=Decimal("4.50"),
+            order_index=1,
+            trigger_type="on_final_delivery",
+            status=OrderPaymentStage.Status.DUE,
+        )
+        self.client.force_authenticate(user=client_user)
+        res = self.client.post(
+            "/api/payments/checkout-credit/",
+            {"type": "order_full_payment", "order_id": order.id},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
+        self.assertEqual(res.data["used_credit"], 4.5)
+        self.assertEqual(res.data["available_credit"], 95.5)
+        order.refresh_from_db()
+        self.assertTrue(order.balance_paid)

@@ -655,10 +655,14 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
           type: 'cart',
           product_ids: orderDetails?.product_ids || (orderDetails?.id ? [orderDetails.id] : []),
         });
+      } else if (itemType === 'order_full_payment') {
+        res = await api.checkoutWithWallet({
+          type: 'order_full_payment',
+          order_id: orderDetails?.id,
+        });
       } else {
         res = await api.checkoutWithWallet({
           type: 'order_stage',
-          order_id: orderDetails?.id,
           stage_id: orderDetails?.id,
         });
       }
@@ -726,10 +730,14 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
           type: 'cart',
           product_ids: orderDetails?.product_ids || (orderDetails?.id ? [orderDetails.id] : []),
         });
+      } else if (itemType === 'order_full_payment') {
+        res = await api.checkoutWithCredit({
+          type: 'order_full_payment',
+          order_id: orderDetails?.id,
+        });
       } else {
         res = await api.checkoutWithCredit({
           type: 'order_stage',
-          order_id: orderDetails?.id,
           stage_id: orderDetails?.id,
         });
       }
