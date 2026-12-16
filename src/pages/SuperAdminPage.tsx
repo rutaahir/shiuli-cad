@@ -38,6 +38,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
   };
 
   const [activeModule, setActiveModuleState] = useState<AdminModuleId>(sanitizeModule(initialTab));
+  const [highlightedOrderId, setHighlightedOrderId] = useState<number | null>(null);
 
   // Sync state from URL tab param if initialTab changes
   useEffect(() => {
@@ -216,13 +217,27 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
 
       {activeModule === 'approvals' && <AdminApprovalsModule />}
 
-      {activeModule === 'custom-requests' && <AdminCustomRequestsModule staffList={staffList} />}
+      {activeModule === 'custom-requests' && (
+        <AdminCustomRequestsModule
+          staffList={staffList}
+          onOpenMasterOrder={(orderId) => {
+            setHighlightedOrderId(orderId);
+            setActiveModule('orders');
+          }}
+        />
+      )}
 
       {activeModule === 'custom-options' && <AdminCustomOptionsModule />}
 
       {activeModule === 'contact-inquiries' && <AdminContactModule />}
 
-      {activeModule === 'orders' && <AdminOrdersModule staffList={staffList} />}
+      {activeModule === 'orders' && (
+        <AdminOrdersModule
+          staffList={staffList}
+          highlightedOrderId={highlightedOrderId}
+          onClearHighlight={() => setHighlightedOrderId(null)}
+        />
+      )}
 
       {activeModule === 'staff' && (
         <AdminStaffModule

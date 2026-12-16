@@ -45,6 +45,8 @@ import { getCancellationInfo, getAdminStatusLabel } from '../../utils/adminStatu
 
 interface AdminOrdersModuleProps {
   staffList: StaffMember[];
+  highlightedOrderId?: number | null;
+  onClearHighlight?: () => void;
 }
 
 import { getLiveUsdToInrRate } from '../../utils/currencyHelper';
@@ -68,7 +70,11 @@ export const formatUSD = (val: number | string | undefined | null, isAlreadyUSD:
   return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
-export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({ staffList }) => {
+export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
+  staffList,
+  highlightedOrderId,
+  onClearHighlight,
+}) => {
   const [orders, setOrders] = useState<any[]>([]);
   const [purchases, setPurchases] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -87,6 +93,25 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({ staffList 
   const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
   const [togglingDownloadId, setTogglingDownloadId] = useState<number | null>(null);
   const [togglingPurchaseDownloadId, setTogglingPurchaseDownloadId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!highlightedOrderId || loading) return;
+    setStatusFilter('all');
+    setSearchQuery('');
+    const scrollTimer = window.setTimeout(() => {
+      const row = document.getElementById(`master-order-row-${highlightedOrderId}`);
+      if (row) {
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 150);
+    const clearTimer = window.setTimeout(() => {
+      onClearHighlight?.();
+    }, 5500);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [highlightedOrderId, loading, orders.length]);
 
   // Filter & Search state
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -772,8 +797,17 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({ staffList 
                 const assignedStaff = ord.assigned_staff;
                 const isFullyPaid = ord.is_fully_paid;
 
+                const isHighlighted = highlightedOrderId === ord.id;
                 return (
-                  <tr key={ord.id} className="hover:bg-[#FAF8F5] transition-colors">
+                  <tr
+                    key={ord.id}
+                    id={`master-order-row-${ord.id}`}
+                    className={`transition-all duration-500 ${
+                      isHighlighted
+                        ? 'bg-amber-50/95 ring-2 ring-inset ring-[#D4AF37] shadow-md'
+                        : 'hover:bg-[#FAF8F5]'
+                    }`}
+                  >
                     {/* Order & Client */}
                     <td className="p-4 font-mono">
                       <div className="flex items-center gap-1.5 flex-wrap">

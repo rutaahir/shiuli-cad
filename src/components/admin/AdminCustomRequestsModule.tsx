@@ -168,9 +168,13 @@ interface CustomRequestItem {
 
 interface AdminCustomRequestsModuleProps {
   staffList?: StaffMember[];
+  onOpenMasterOrder?: (orderId: number) => void;
 }
 
-export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps> = ({ staffList = [] }) => {
+export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps> = ({
+  staffList = [],
+  onOpenMasterOrder,
+}) => {
   const [requests, setRequests] = useState<CustomRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedReqId, setSelectedReqId] = useState<number | null>(null);
@@ -952,11 +956,26 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                         )}
                       </div>
 
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[9px] font-mono font-bold uppercase border flex items-center gap-1 ${statusInfo.bg}`}
-                      >
-                        {statusInfo.label}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[9px] font-mono font-bold uppercase border flex items-center gap-1 ${statusInfo.bg}`}
+                        >
+                          {statusInfo.label}
+                        </span>
+                        {req.order?.id && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenMasterOrder?.(req.order!.id);
+                            }}
+                            title={`Jump to Master Order ORD-${req.order.id}`}
+                            className="px-2 py-0.5 rounded-md bg-[#17345C] hover:bg-[#1E4478] text-[#F5E7A3] text-[9px] font-mono font-bold cursor-pointer shadow-2xs transition-colors"
+                          >
+                            ORD-{req.order.id}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="font-serif font-bold text-xs truncate">
@@ -1115,6 +1134,17 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                     >
                       {getStatusBadge(activeReq).label}
                     </span>
+                    {activeReq.order?.id && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenMasterOrder?.(activeReq.order!.id)}
+                        title={`View & highlight ORD-${activeReq.order.id} in Master Orders`}
+                        className="px-3 py-1.5 rounded-lg bg-[#17345C] hover:bg-[#1E4478] text-[#F5E7A3] text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1 shadow-sm cursor-pointer transition-colors"
+                      >
+                        <span>ORD-{activeReq.order.id}</span>
+                        <span>→</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
