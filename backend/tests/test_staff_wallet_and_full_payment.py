@@ -202,3 +202,38 @@ class StaffWalletAndFullPaymentTest(APITestCase):
         self.assertEqual(res.data["available_credit"], 95.5)
         order.refresh_from_db()
         self.assertTrue(order.balance_paid)
+
+    def test_staff_submit_for_review_requires_3dm_stl_or_zip(self):
+        from apps.custom_orders.models import OrderDeliverable
+        order = Order.objects.create(
+            order_type=Order.OrderType.CUSTOM,
+            assigned_staff=self.staff,
+            total_price=Decimal("50.00"),
+            currency="USD",
+            status=Order.Status.WITH_DESIGNER,
+        )
+        OrderDeliverable.objects.create(order=order, file_type="render", original_filename="photo.jpg")
+        OrderDeliverable.objects.create(order=order, file_type="video", original_filename="video.mp4")
+
+        self.client.force_authenticate(user=self.staff)
+        fail_res = self.client.post(f"/api/orders/{order.id}/submit-for-review/")
+        self.assertEqual(fail_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Uploading a .zip allows QA submission
+        OrderDeliverable.objects.create(order=order, file_type="zip", original_filename="all_files.zip")
+        zip_ok = self.client.post(f"/api/orders/{order.id}/submit-for-review/")
+        self.assertEqual(zip_ok.status_code, status.HTTP_200_OK, zip_ok.data)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.PENDING_REVIEW)
+
+        # Uploading .stl or .3dm also allows QA submission
+        order2 = Order.objects.create(
+            order_type=Order.OrderType.CUSTOM,
+            assigned_staff=self.staff,
+            total_price=Decimal("50.00"),
+            currency="USD",
+            status=Order.Status.WITH_DESIGNER,
+        )
+        OrderDeliverable.objects.create(order=order2, file_type="stl", original_filename="ring.stl")
+        stl_ok = self.client.post(f"/api/orders/{order2.id}/submit-for-review/")
+        self.assertEqual(stl_ok.status_code, status.HTTP_200_OK, stl_ok.data)

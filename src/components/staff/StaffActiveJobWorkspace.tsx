@@ -331,9 +331,15 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
   const videoDeliverable = getDeliverableByType('video');
   const zipDeliverable = getDeliverableByType('zip');
 
-  // All deliverables are optional
+  // Require at least one .3DM or .STL file — OR a .ZIP archive (which contains all files)
+  const hasRequiredCadOrZip = Boolean(rhinoDeliverable || stlDeliverable || zipDeliverable);
   const missingRequirements: string[] = [];
-  const isReadyToComplete = true;
+  if (!hasRequiredCadOrZip) {
+    missingRequirements.push(
+      'Upload at least one .3DM or .STL CAD file — or upload a .ZIP package containing all files.'
+    );
+  }
+  const isReadyToComplete = missingRequirements.length === 0;
 
   // Handle Final Order Completion / Handover
   const handleConfirmCompleteOrder = async () => {

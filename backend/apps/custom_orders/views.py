@@ -1644,6 +1644,16 @@ class OrderViewSet(viewsets.ModelViewSet):
         if not order.assigned_staff and request.user.is_authenticated:
             order.assigned_staff = request.user
 
+        # Require at least one .3DM or .STL file, OR a .ZIP archive containing all deliverables
+        has_cad_or_zip = order.deliverables.filter(file_type__in=['3dm', 'stl', 'zip']).exists()
+        if not has_cad_or_zip:
+            return Response(
+                {
+                    "error": "Please upload at least one .3DM or .STL CAD file (or a .ZIP package containing all files) before submitting for QA review."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         order.status = Order.Status.PENDING_REVIEW
         order.save(update_fields=['status', 'assigned_staff'])
 
