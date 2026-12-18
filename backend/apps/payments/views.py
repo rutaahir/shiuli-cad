@@ -174,7 +174,7 @@ def standard_create_order(request):
                             else:
                                 stored_amount = float(order_obj.total_price)
                         else:
-                            rate = float(getattr(order_obj, 'exchange_rate', None) or USD_TO_INR_RATE)
+                            rate = float(getattr(order_obj, 'exchange_rate', None) or get_usd_to_inr_rate())
                             stored_amount = round(raw_charge / rate, 2)
                         details_note = f"Razorpay INR ₹{raw_charge:,.2f}"
 
@@ -527,6 +527,7 @@ def incoming_gateway_logs(request):
     from collections import OrderedDict
     from .models import Purchase
     from apps.custom_orders.services import cleanup_expired_unpaid_custom_orders
+    usd_to_inr_rate = get_usd_to_inr_rate()
     try:
         cleanup_expired_unpaid_custom_orders()
     except Exception:
@@ -593,7 +594,7 @@ def incoming_gateway_logs(request):
             curr = getattr(ord_ref, 'currency', None) if ord_ref else None
             if curr == 'USD' or f <= 500:
                 return round(f, 2)
-            return round(f / USD_TO_INR_RATE, 2)
+            return round(f / usd_to_inr_rate, 2)
 
         def _payment_to_usd_num(pay_obj, ord_ref, ord_total_usd):
             raw_amt = float(pay_obj.amount or 0)
@@ -610,7 +611,7 @@ def incoming_gateway_logs(request):
                     return round(raw_amt, 2)
                 if pay_obj.payment_stage:
                     return round(float(pay_obj.payment_stage.amount), 2)
-                rate = float(getattr(ord_ref, 'exchange_rate', None) or USD_TO_INR_RATE)
+                rate = float(getattr(ord_ref, 'exchange_rate', None) or usd_to_inr_rate)
                 approx_usd = round(raw_amt / rate, 2)
                 if pay_obj.payment_type == Payment.PaymentType.FULL and ord_total_usd > 0:
                     return ord_total_usd if approx_usd >= ord_total_usd * 0.9 else approx_usd
@@ -753,7 +754,7 @@ def incoming_gateway_logs(request):
             'amount': _to_usd_str(order_total_val, 'USD'),
             'amount_raw': order_total_val,
             'type': f"Custom Order ({total_stages_count} Stages)" if total_stages_count > 0 else "Custom Order",
-            'ref': latest_txn['ref'] if latest_txn else f"ord_{order.id}",
+            'ref': latest_txn['ref'] if latest_txn else (f"ord_{order.id}" if order else f"pay_{oid}"),
             'payment_method': latest_txn['payment_method'] if latest_txn else "upi",
             'payment_details': latest_txn['payment_details'] if latest_txn else "",
             'screenshot': latest_txn['screenshot'] if latest_txn else None,
@@ -802,7 +803,7 @@ def incoming_gateway_logs(request):
         # Normalize to USD for Admin Dashboard
         price_paid = float(pur.price_paid or 0)
         currency = (pur.currency or 'USD').upper()
-        rate = float(pur.exchange_rate or USD_TO_INR_RATE) if pur.exchange_rate else USD_TO_INR_RATE
+        rate = float(pur.exchange_rate or usd_to_inr_rate) if pur.exchange_rate else usd_to_inr_rate
 
         if pur.original_price_usd and float(pur.original_price_usd) > 0:
             usd_val = float(pur.original_price_usd)
@@ -917,8 +918,8 @@ def incoming_gateway_logs(request):
             client_name = fe.contact_name or (f"{fe.client.first_name} {fe.client.last_name}".strip() or fe.client.username if fe.client else "Client")
             client_email = fe.contact_email or (fe.client.email if fe.client else "")
             is_usd = (fe.currency or 'USD').upper() == 'USD'
-            amt_usd = round(float(fe.agreed_price), 2) if is_usd else round(float(fe.agreed_price) / USD_TO_INR_RATE, 2)
-            amt_inr = int(round(amt_usd * USD_TO_INR_RATE))
+            amt_usd = round(float(fe.agreed_price), 2) if is_usd else round(float(fe.agreed_price) / usd_to_inr_rate, 2)
+            amt_inr = int(round(amt_usd * usd_to_inr_rate))
             amt_disp = f"${amt_usd:,.2f} (≈ ₹{amt_inr:,})"
             
             fe_status_display = "Converted to Order" if order_obj else ("Agreement Active" if fe.status == 'agreed' else fe.status.title())
@@ -990,6 +991,7 @@ def staff_catalog_sales(request):
         purchases_qs = purchases_qs.filter(product__uploaded_by=user)
 
     sales = []
+    usd_to_inr_rate = get_usd_to_inr_rate()
     total_gross_usd = 0.0
     total_staff_net_usd = 0.0
     total_admin_fee_usd = 0.0
@@ -997,7 +999,7 @@ def staff_catalog_sales(request):
     for pur in purchases_qs:
         price_paid = float(pur.price_paid or 0)
         currency = (pur.currency or 'USD').upper()
-        rate = float(pur.exchange_rate or USD_TO_INR_RATE) if pur.exchange_rate else USD_TO_INR_RATE
+        rate = float(pur.exchange_rate or usd_to_inr_rate) if pur.exchange_rate else usd_to_inr_rate
 
         if pur.original_price_usd and float(pur.original_price_usd) > 0:
             usd_val = float(pur.original_price_usd)

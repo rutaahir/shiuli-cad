@@ -11,6 +11,7 @@ import { AdminCustomRequestsModule } from '../components/admin/AdminCustomReques
 import { AdminCustomOptionsModule } from '../components/admin/AdminCustomOptionsModule';
 import { AdminStaffModule } from '../components/admin/AdminStaffModule';
 import { AdminOrdersModule } from '../components/admin/AdminOrdersModule';
+import { AdminDeadlinesModule } from '../components/admin/AdminDeadlinesModule';
 import { AdminPaymentsModule } from '../components/admin/AdminPaymentsModule';
 import { AdminCreditsModule } from '../components/admin/AdminCreditsModule';
 import { AdminClientsModule } from '../components/admin/AdminClientsModule';
@@ -236,6 +237,16 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
           staffList={staffList}
           highlightedOrderId={highlightedOrderId}
           onClearHighlight={() => setHighlightedOrderId(null)}
+        />
+      )}
+
+      {activeModule === 'deadlines' && (
+        <AdminDeadlinesModule
+          staffList={staffList}
+          onOpenMasterOrder={(orderId) => {
+            setHighlightedOrderId(orderId);
+            setActiveModule('orders');
+          }}
         />
       )}
 

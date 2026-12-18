@@ -35,8 +35,10 @@ import {
   Sliders,
   Mail,
   Menu,
-  Pencil
+  Pencil,
+  Clock
 } from 'lucide-react';
+import { computeOrderDeadlineInfo, isProductionOrder } from '../../utils/orderDeadlineHelper';
 import { useAuth } from '../../context/AuthContext';
 import { getOptimizedImageUrl } from '../../utils/imageHelper';
 import { AdminProfileEditModal } from './AdminProfileEditModal';
@@ -216,6 +218,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     'file-edits': number;
     'contact-inquiries': number;
     orders: number;
+    deadlines: number;
     payments: number;
   }>({
     approvals: 0,
@@ -223,6 +226,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     'file-edits': 0,
     'contact-inquiries': 0,
     orders: 0,
+    deadlines: 0,
     payments: 0,
   });
 
@@ -388,12 +392,19 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         contactCount = (msgs || []).filter((m: any) => !m.is_read).length;
       } catch {}
 
-      // 6. Master Orders needing attention (new / unassigned)
+      // 6. Master Orders needing attention (new / unassigned) & SLA deadlines at risk/overdue
       let ordersCount = 0;
+      let deadlinesCount = 0;
       try {
         const ords = await api.request<any>('/orders/');
         const oList = Array.isArray(ords) ? ords : ords?.results || [];
         ordersCount = oList.filter((o: any) => o.status === 'new' || !o.assigned_staff).length;
+        const now = Date.now();
+        deadlinesCount = oList.filter((o: any) => {
+          if (!isProductionOrder(o)) return false;
+          const info = computeOrderDeadlineInfo(o, now);
+          return info.slaStatus === 'overdue' || info.slaStatus === 'at_risk';
+        }).length;
       } catch {}
 
       const prev = prevSnapshotRef.current;
@@ -474,6 +485,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         'file-edits': fileEditsCount,
         'contact-inquiries': contactCount,
         orders: ordersCount,
+        deadlines: deadlinesCount,
         payments: paymentsCount,
       });
     } catch (err) {
@@ -531,6 +543,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     { id: 'custom-options', label: 'Custom Design Options', icon: <Sliders className="w-4 h-4" /> },
     { id: 'contact-inquiries', label: 'Contact Inquiries', icon: <Mail className="w-4 h-4" />, badge: getBadgeNumber('contact-inquiries') },
     { id: 'orders', label: 'Master Orders', icon: <ShoppingBag className="w-4 h-4" />, badge: getBadgeNumber('orders') },
+    { id: 'deadlines', label: 'Work Deadlines & SLA', icon: <Clock className="w-4 h-4" />, badge: getBadgeNumber('deadlines') },
     { id: 'staff', label: 'Staff & Job Limits', icon: <Users className="w-4 h-4" /> },
     { id: 'payments', label: 'Payments & Gateway', icon: <CreditCard className="w-4 h-4" />, badge: getBadgeNumber('payments') },
     { id: 'credits', label: 'Credits & Wallets', icon: <Wallet className="w-4 h-4" /> },
