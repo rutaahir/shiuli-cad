@@ -1643,8 +1643,8 @@ export const HomePage: React.FC<HomePageProps> = ({
             <RevealOnScroll className="lg:col-span-6" delay={0.2}>
               <div className="rounded-3xl border border-[#E8D7B7] p-2 bg-[#FFF9F0] shadow-xl">
                 <BeforeAfterSlider
-                  beforeImage="/unsplash-img/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=1200&q=80"
-                  afterImage="/unsplash-img/photo-1605100804763-247f67b3557e?auto=format&fit=crop&w=1200&q=80"
+                  beforeImage="/assets/redesign/ring_sketch_before.jpg"
+                  afterImage="/assets/redesign/ring_cad_after.jpg"
                   beforeLabel="Client Concept Sketch"
                   afterLabel="Shiuli 4K 3D CAD Render"
                 />

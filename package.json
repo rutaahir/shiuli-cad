@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "concurrently -n \"frontend,backend\" -c \"cyan,yellow\" \"npm run dev:frontend\" \"npm run dev:backend\"",
     "dev:frontend": "vite --port=3000 --host=0.0.0.0",
-    "dev:backend": "python backend/manage.py runserver 127.0.0.1:8000",
+    "dev:backend": "node -e \"const fs=require('fs'),cp=require('child_process');const py=process.platform==='win32'&&fs.existsSync('venv/Scripts/python.exe')?'venv/Scripts/python.exe':fs.existsSync('venv/bin/python')?'venv/bin/python':'python';const p=cp.spawn(py,['backend/manage.py','runserver','127.0.0.1:8000'],{stdio:'inherit'});p.on('exit',c=>process.exit(c??0));\"",
     "dev:all": "concurrently -n \"frontend,backend\" -c \"cyan,yellow\" \"npm run dev:frontend\" \"npm run dev:backend\"",
     "build": "vite build",
     "preview": "vite preview",
