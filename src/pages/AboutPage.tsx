@@ -170,6 +170,7 @@ const CounterStat: React.FC<{
 export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
   const { products: liveProducts } = useCatalog();
   const [servicesData, setServicesData] = useState<any[]>([]);
+  const [aboutUsPhotos, setAboutUsPhotos] = useState<any[]>([]);
   const [loadingServices, setLoadingServices] = useState<boolean>(true);
 
   // Timeline Scroll Line Animation
@@ -181,15 +182,18 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
 
   useEffect(() => {
     let isMounted = true;
-    api.getServicePages('cad_service')
-      .then((data) => {
+    Promise.allSettled([
+      api.getServicePages('cad_service'),
+      api.getAboutUsPhotos(),
+    ])
+      .then(([servicesRes, aboutPhotosRes]) => {
         if (!isMounted) return;
-        if (data && data.length > 0) {
-          setServicesData(data.slice(0, 6));
+        if (servicesRes.status === 'fulfilled' && servicesRes.value && servicesRes.value.length > 0) {
+          setServicesData(servicesRes.value.slice(0, 6));
         }
-      })
-      .catch((err) => {
-        console.warn('Using fallback CAD services for About page:', err);
+        if (aboutPhotosRes.status === 'fulfilled' && Array.isArray(aboutPhotosRes.value)) {
+          setAboutUsPhotos(aboutPhotosRes.value.slice(0, 6));
+        }
       })
       .finally(() => {
         if (isMounted) setLoadingServices(false);
@@ -247,7 +251,11 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
 
   const servicesToDisplay = servicesData.length > 0 ? servicesData : fallbackServices;
 
-  const resolveServiceImage = (service: any): string => {
+  const resolveServiceImage = (service: any, index?: number): string => {
+    const curatedPhoto = typeof index === 'number' ? aboutUsPhotos[index]?.primary_image : null;
+    if (curatedPhoto) {
+      return getOptimizedImageUrl(curatedPhoto);
+    }
     if (service?.hero_image) {
       return getOptimizedImageUrl(service.hero_image);
     }
@@ -270,13 +278,16 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
 
     if (liveProducts && liveProducts.length > 0) {
       const matched =
-        liveProducts.find((p: any) => {
+        liveProducts.find((p) => {
+          const pAny = p as any;
           const cat = String(p.category || p.category_name || '').toLowerCase();
           const pTitle = String(p.title || '').toLowerCase();
-          return keyword ? (cat.includes(keyword) || pTitle.includes(keyword)) : Boolean(p.image);
-        }) || liveProducts.find((p: any) => Boolean(p.image));
-      if (matched?.image) {
-        return getOptimizedImageUrl(matched.image);
+          const hasImg = Boolean(p.primary_image || pAny.image);
+          return keyword ? (hasImg && (cat.includes(keyword) || pTitle.includes(keyword))) : hasImg;
+        }) || liveProducts.find((p) => Boolean(p.primary_image || (p as any).image));
+      const matchedImg = matched?.primary_image || (matched as any)?.image;
+      if (matchedImg) {
+        return getOptimizedImageUrl(matchedImg);
       }
     }
 
@@ -511,7 +522,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
               <div className="space-y-3">
                 <div className="aspect-[16/9] relative rounded-2xl overflow-hidden border border-[#E8D7B7] bg-[#FFF9F0]">
                   <img
-                    src={resolveServiceImage(service)}
+                    src={resolveServiceImage(service, index)}
                     alt={service.title}
                     onError={handleImgError}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"

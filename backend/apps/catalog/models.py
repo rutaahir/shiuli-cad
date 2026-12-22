@@ -101,6 +101,15 @@ class Product(models.Model):
     is_bestseller = models.BooleanField(default=False)
     is_new = models.BooleanField(default=True)
     is_featured = models.BooleanField(default=False)
+    show_in_about = models.BooleanField(
+        default=False,
+        help_text="Whether this product's primary photo is featured in the About Us page 6-photo showcase"
+    )
+    about_display_order = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        help_text="Display slot (1-6) on the About Us page"
+    )
     class PricingMode(models.TextChoices):
         GLOBAL = "global", "Global Pricing"
         REGIONAL = "regional", "Country-Based Tier Pricing"

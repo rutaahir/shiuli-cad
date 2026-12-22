@@ -153,8 +153,8 @@ class ProductListSerializer(serializers.ModelSerializer):
             'pricing_mode', 'regional_pricing', 'resolved_pricing',
             'is_active', 'agreed_terms', 'uploaded_by', 'uploaded_by_name', 'uploaded_by_avatar',
             'metal_weight_grams', 'stone_count',
-            'status', 'is_bestseller', 'is_new', 'is_featured', 'primary_image', 'created_at',
-            'sales_count', 'sales_earned_usd', 'in_portfolio'
+            'status', 'is_bestseller', 'is_new', 'is_featured', 'show_in_about', 'about_display_order',
+            'primary_image', 'created_at', 'sales_count', 'sales_earned_usd', 'in_portfolio'
         ]
 
     def get_in_portfolio(self, obj):
@@ -239,7 +239,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             'atelier_license_desc', 'commercial_license_desc',
             'description', 'metal_weight_grams',
             'stone_count', 'status', 'rejection_reason', 'is_bestseller',
-            'is_new', 'is_featured', 'casting_tips', 'specs', 'formats_available',
+            'is_new', 'is_featured', 'show_in_about', 'about_display_order', 'casting_tips', 'specs', 'formats_available',
             'images', 'primary_image', 'files', 'has_purchased', 'created_at', 'approved_at',
             'sales_count', 'sales_earned_usd', 'in_portfolio'
         ]

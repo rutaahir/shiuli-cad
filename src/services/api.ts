@@ -887,6 +887,43 @@ class ApiClient {
     });
   }
 
+  async toggleProductAboutUs(slug: string) {
+    await this.ensureAdminToken();
+    return this.request<{
+      id: number;
+      slug: string;
+      title: string;
+      show_in_about: boolean;
+      about_display_order: number | null;
+      about_count: number;
+      max_limit: number;
+      about_photos: Array<{
+        id: number;
+        slug: string;
+        title: string;
+        category_name?: string;
+        primary_image: string | null;
+        about_display_order: number;
+      }>;
+      message: string;
+    }>(`/catalog/products/${slug}/toggle-about-us/`, {
+      method: 'POST',
+    });
+  }
+
+  async getAboutUsPhotos() {
+    return this.request<
+      Array<{
+        id: number;
+        slug: string;
+        title: string;
+        category_name?: string;
+        primary_image: string | null;
+        about_display_order: number;
+      }>
+    >('/catalog/products/about-us-photos/');
+  }
+
   async createProduct(productData: {
     title: string;
     category: number;

@@ -39,6 +39,8 @@ export interface BackendProduct {
   is_bestseller: boolean;
   is_new: boolean;
   is_featured?: boolean;
+  show_in_about?: boolean;
+  about_display_order?: number | null;
   status: string;
   pricing_mode?: 'global' | 'regional';
   regional_pricing?: any;

@@ -21,7 +21,8 @@ import {
   Tag,
   Lock,
   ArrowRight,
-  ArrowLeft
+  ArrowLeft,
+  Image as ImageIcon
 } from 'lucide-react';
 import { ProductModal } from '../common/ProductModal';
 import { invalidateCatalog } from '../../services/catalogStore';
@@ -65,8 +66,19 @@ interface BackendProduct {
   is_bestseller: boolean;
   is_new: boolean;
   is_featured?: boolean;
+  show_in_about?: boolean;
+  about_display_order?: number | null;
   primary_image?: string;
   created_at: string;
+}
+
+interface AboutUsPhotoSlot {
+  id: number;
+  slug: string;
+  title: string;
+  category_name?: string;
+  primary_image: string | null;
+  about_display_order: number;
 }
 
 export const AdminCatalogModule: React.FC = () => {
@@ -80,6 +92,8 @@ export const AdminCatalogModule: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [aboutUsPhotos, setAboutUsPhotos] = useState<AboutUsPhotoSlot[]>([]);
+  const [togglingAboutSlug, setTogglingAboutSlug] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Edit Modal State
@@ -233,23 +247,68 @@ export const AdminCatalogModule: React.FC = () => {
     }
   };
 
+  const syncProductsWithAboutPhotos = (aboutItems: AboutUsPhotoSlot[]) => {
+    const slotMap = new Map<number, number>();
+    aboutItems.forEach((item, idx) => {
+      slotMap.set(item.id, item.about_display_order || idx + 1);
+    });
+    setAboutUsPhotos(aboutItems);
+    setProducts((prev) =>
+      prev.map((p) => ({
+        ...p,
+        show_in_about: slotMap.has(p.id),
+        about_display_order: slotMap.get(p.id) ?? null,
+      }))
+    );
+  };
+
+  const handleToggleAboutUs = async (slug: string, title?: string, currentlySelected?: boolean) => {
+    if (!currentlySelected && aboutUsPhotos.length >= 6) {
+      showToast('Maximum 6 photos can be set for About Us page (6/6). Remove one first.');
+      return;
+    }
+    setTogglingAboutSlug(slug);
+    try {
+      const res = await api.toggleProductAboutUs(slug);
+      const updatedList = Array.isArray(res?.about_photos) ? res.about_photos : [];
+      syncProductsWithAboutPhotos(updatedList);
+      showToast(
+        res?.message ||
+          (res?.show_in_about
+            ? `🖼️ "${title || slug}" added to About Us photos (${updatedList.length}/6).`
+            : `"${title || slug}" removed from About Us photos (${updatedList.length}/6).`)
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to update About Us photos.');
+    } finally {
+      setTogglingAboutSlug(null);
+    }
+  };
+
   // Load Catalog Data from Backend — fetches ALL products across all pages
   const loadData = async () => {
     setIsLoading(true);
     try {
       const PAGE_SIZE = 200;
 
-      const [catsRes, stylesRes, firstPage] = await Promise.all([
+      const productQueryParams: Record<string, string> = {
+        page_size: String(PAGE_SIZE),
+        ...(statusFilter !== 'all' && statusFilter !== 'featured' && statusFilter !== 'about_us'
+          ? { status: statusFilter }
+          : {}),
+        ...(statusFilter === 'featured' ? { is_featured: 'true' } : {}),
+        ...(statusFilter === 'about_us' ? { show_in_about: 'true' } : {}),
+      };
+
+      const [catsRes, stylesRes, firstPage, aboutPhotosRes] = await Promise.all([
         api.getCategories(false),
         api.getDesignStyles(),
-        api.getProducts({
-          page_size: String(PAGE_SIZE),
-          ...(statusFilter !== 'all' && statusFilter !== 'featured' ? { status: statusFilter } : {}),
-          ...(statusFilter === 'featured' ? { is_featured: 'true' } : {}),
-        }),
+        api.getProducts(productQueryParams),
+        api.getAboutUsPhotos().catch(() => [] as AboutUsPhotoSlot[]),
       ]);
       setCategories(Array.isArray(catsRes) ? catsRes : (catsRes as any)?.results || []);
       setDesignStyles(Array.isArray(stylesRes) ? stylesRes : (stylesRes as any)?.results || []);
+      setAboutUsPhotos(Array.isArray(aboutPhotosRes) ? aboutPhotosRes : []);
 
       const totalCount: number = firstPage?.count ?? 0;
       const firstBatch: BackendProduct[] = firstPage?.results ?? (Array.isArray(firstPage) ? firstPage : []);
@@ -263,9 +322,7 @@ export const AdminCatalogModule: React.FC = () => {
           pagePromises.push(
             api.getProducts({
               page: String(page),
-              page_size: String(PAGE_SIZE),
-              ...(statusFilter !== 'all' && statusFilter !== 'featured' ? { status: statusFilter } : {}),
-              ...(statusFilter === 'featured' ? { is_featured: 'true' } : {}),
+              ...productQueryParams,
             })
           );
         }
@@ -598,6 +655,7 @@ export const AdminCatalogModule: React.FC = () => {
       (p.category_name && p.category_name.toLowerCase().includes(searchQuery.toLowerCase()));
     if (!matchesSearch) return false;
     if (statusFilter === 'featured') return Boolean(p.is_featured);
+    if (statusFilter === 'about_us') return Boolean(p.show_in_about);
     return true;
   });
 
@@ -688,7 +746,17 @@ export const AdminCatalogModule: React.FC = () => {
               />
             </div>
 
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex items-center gap-2 text-xs flex-wrap">
+              <span
+                className={`px-3 py-1.5 rounded-xl font-mono font-bold border flex items-center gap-1.5 ${
+                  aboutUsPhotos.length >= 6
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                    : 'bg-[#FFF9F0] text-[#17345C] border-[#E8D7B7]'
+                }`}
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-[#B88732]" />
+                <span>About Us Photos: {aboutUsPhotos.length}/6</span>
+              </span>
               <Filter className="w-3.5 h-3.5 text-[#B88732]" />
               <span className="text-[#687386] font-mono">Status:</span>
               <select
@@ -698,9 +766,72 @@ export const AdminCatalogModule: React.FC = () => {
               >
                 <option value="all">All Products</option>
                 <option value="featured">⭐ Show in Home (Marquee)</option>
+                <option value="about_us">🖼️ About Us Photos ({aboutUsPhotos.length}/6)</option>
                 <option value="approved">Live / Approved</option>
                 <option value="pending">Draft / Pending</option>
               </select>
+            </div>
+          </div>
+
+          {/* About Us 6-Photo Showcase Strip */}
+          <div className="px-4 py-3 border-b border-[#E8D7B7] bg-[#FAF8F5] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#17345C] text-[#F5E7A3] font-mono text-[10px] font-bold">
+                {aboutUsPhotos.length}/6 SELECTED
+              </span>
+              <span className="text-xs font-semibold text-[#17345C]">
+                About Us Page Photos ("What We Craft" 6-Card Grid)
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+              {Array.from({ length: 6 }).map((_, idx) => {
+                const slot = aboutUsPhotos[idx];
+                const slotNum = idx + 1;
+                if (slot) {
+                  return (
+                    <div
+                      key={`about-slot-${slot.id}`}
+                      className="relative group w-full sm:w-20 h-12 rounded-xl border border-[#D9B66F] bg-white overflow-hidden shadow-2xs"
+                      title={`Slot ${slotNum}/6: ${slot.title} — click × to remove`}
+                    >
+                      {slot.primary_image ? (
+                        <img
+                          src={slot.primary_image}
+                          alt={slot.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-[#687386]">
+                          NO IMG
+                        </div>
+                      )}
+                      <span className="absolute bottom-0.5 left-0.5 px-1 py-0.2 rounded bg-[#17345C]/90 text-[#F5E7A3] text-[9px] font-mono font-bold">
+                        {slotNum}/6
+                      </span>
+                      <button
+                        type="button"
+                        disabled={togglingAboutSlug === slot.slug}
+                        onClick={() => handleToggleAboutUs(slot.slug, slot.title, true)}
+                        className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-rose-600 text-white flex items-center justify-center opacity-90 hover:opacity-100 cursor-pointer shadow-xs"
+                        title={`Remove "${slot.title}" from About Us`}
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={`about-empty-${slotNum}`}
+                    className="w-full sm:w-20 h-12 rounded-xl border border-dashed border-[#D9B66F]/60 bg-white/60 flex flex-col items-center justify-center text-[10px] font-mono text-[#8C6D2B]"
+                    title={`Empty About Us slot ${slotNum}/6`}
+                  >
+                    <span>{slotNum}/6</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -713,6 +844,7 @@ export const AdminCatalogModule: React.FC = () => {
                   <th className="p-4 font-semibold text-[#D9B66F]">Category & Designer</th>
                   <th className="p-4 font-semibold text-[#D9B66F]">Pricing</th>
                   <th className="p-4 font-semibold text-[#D9B66F]">Show in Home</th>
+                  <th className="p-4 font-semibold text-[#D9B66F]">About Us ({aboutUsPhotos.length}/6)</th>
                   <th className="p-4 font-semibold text-[#D9B66F]">Portfolio</th>
                   <th className="p-4 font-semibold text-[#D9B66F]">Store Visibility</th>
                   <th className="p-4 font-semibold text-[#D9B66F]">Status</th>
@@ -784,6 +916,48 @@ export const AdminCatalogModule: React.FC = () => {
                         <Sparkles className={`w-3.5 h-3.5 ${prod.is_featured ? 'text-[#B88732] fill-[#D9B66F]' : 'text-slate-400'}`} />
                         <span>{prod.is_featured ? 'In Marquee' : 'Off'}</span>
                       </button>
+                    </td>
+
+                    {/* Set About Us Photo (Max 6) */}
+                    <td className="p-4">
+                      {(() => {
+                        const slotIdx = aboutUsPhotos.findIndex((a) => a.id === prod.id);
+                        const isSelected = slotIdx !== -1 || Boolean(prod.show_in_about);
+                        const slotNumber = slotIdx !== -1 ? slotIdx + 1 : (prod.about_display_order || aboutUsPhotos.length);
+                        const isFull = !isSelected && aboutUsPhotos.length >= 6;
+                        const isBusy = togglingAboutSlug === prod.slug;
+
+                        return (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleToggleAboutUs(prod.slug, prod.title, isSelected)}
+                            className={`px-3 py-1 rounded-full text-[11px] font-mono font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap disabled:opacity-60 ${
+                              isSelected
+                                ? 'bg-[#17345C] text-[#F5E7A3] border border-[#D9B66F] hover:bg-[#142C4E]'
+                                : isFull
+                                ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                                : 'bg-[#FFF9F0] text-[#17345C] border border-[#E8D7B7] hover:border-[#D9B66F] hover:bg-[#D9B66F]/15'
+                            }`}
+                            title={
+                              isSelected
+                                ? `Selected for About Us (${slotNumber}/6) — click to remove`
+                                : isFull
+                                ? 'Maximum 6 photos reached (6/6) — remove one first'
+                                : `Set photo in About Us page (${aboutUsPhotos.length}/6 used)`
+                            }
+                          >
+                            <ImageIcon className={`w-3.5 h-3.5 ${isSelected ? 'text-[#F5E7A3]' : isFull ? 'text-slate-400' : 'text-[#B88732]'}`} />
+                            <span>
+                              {isSelected
+                                ? `✓ ${slotNumber}/6`
+                                : isFull
+                                ? 'Full (6/6)'
+                                : `+ About (${aboutUsPhotos.length}/6)`}
+                            </span>
+                          </button>
+                        );
+                      })()}
                     </td>
 
                     {/* Push to Portfolio Toggle */}
@@ -899,7 +1073,7 @@ export const AdminCatalogModule: React.FC = () => {
 
                 {filteredProducts.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="p-8 text-center text-[#687386] font-mono">
+                    <td colSpan={9} className="p-8 text-center text-[#687386] font-mono">
                       No products found in live database matching your query.
                     </td>
                   </tr>

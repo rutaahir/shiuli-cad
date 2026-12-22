@@ -4,6 +4,7 @@ from django.conf import settings
 from django.shortcuts import get_object_or_404
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.utils import timezone
+from django.db import transaction
 from django.db.models import Q
 from rest_framework import viewsets, status, permissions
 from rest_framework.decorators import action, api_view, permission_classes
@@ -101,11 +102,11 @@ class ProductViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
 
-        if self.action in ['list', 'retrieve', 'storage_config']:
+        if self.action in ['list', 'retrieve', 'storage_config', 'about_us_photos']:
             return [permissions.AllowAny()]
         elif self.action in ['create', 'upload_image', 'upload_file', 'gdrive_upload_session', 'gdrive_upload_complete', 'gdrive_status', 'toggle_active', 'toggle_featured', 'push_to_portfolio', 'destroy']:
             return [IsStaffOrAdmin()]
-        elif self.action in ['pending', 'approve', 'reject']:
+        elif self.action in ['pending', 'approve', 'reject', 'toggle_about_us']:
             return [IsAdmin()]
         elif self.action in ['download_file']:
             return [permissions.IsAuthenticated()]
@@ -152,8 +153,18 @@ class ProductViewSet(viewsets.ModelViewSet):
             instance.images.all().delete()
             instance.files.all().delete()
 
+            was_in_about = bool(instance.show_in_about)
+
             # Delete product
             instance.delete()
+
+            if was_in_about:
+                remaining = Product.objects.filter(show_in_about=True).order_by('about_display_order', 'id')
+                for idx, item in enumerate(remaining, 1):
+                    if item.about_display_order != idx:
+                        item.about_display_order = idx
+                        item.save(update_fields=['about_display_order'])
+
             return Response(
                 {"message": f"Product '{instance.title}' has been successfully deleted."},
                 status=status.HTTP_200_OK
@@ -255,6 +266,10 @@ class ProductViewSet(viewsets.ModelViewSet):
         if featured:
             queryset = queryset.filter(is_featured=featured.lower() == 'true')
 
+        show_in_about = self.request.query_params.get('show_in_about')
+        if show_in_about:
+            return queryset.filter(show_in_about=show_in_about.lower() == 'true').order_by('about_display_order', '-created_at')
+
         return queryset.order_by('-created_at')
 
     @action(detail=True, methods=['post'], permission_classes=[IsStaffOrAdmin], url_path='toggle-active')
@@ -293,6 +308,123 @@ class ProductViewSet(viewsets.ModelViewSet):
             "title": product.title,
             "is_featured": product.is_featured,
             "message": f"Product is now {'selected for Home Marquee' if product.is_featured else 'removed from Home Marquee'}."
+        })
+
+    @staticmethod
+    def _serialize_about_us_photos(request=None):
+        selected = (
+            Product.objects.filter(show_in_about=True)
+            .select_related('category')
+            .prefetch_related('images')
+            .order_by('about_display_order', 'id')[:6]
+        )
+        items = []
+        for idx, p in enumerate(selected, 1):
+            primary = p.images.filter(is_primary=True).first() or p.images.first()
+            img_url = None
+            if primary:
+                if primary.image:
+                    img_url = request.build_absolute_uri(primary.image.url) if request else primary.image.url
+                else:
+                    img_url = primary.image_url
+            items.append({
+                "id": p.id,
+                "slug": p.slug,
+                "title": p.title,
+                "category_name": p.category.name if p.category else "",
+                "primary_image": img_url,
+                "about_display_order": p.about_display_order or idx,
+            })
+        return items
+
+    @action(detail=False, methods=['get'], permission_classes=[permissions.AllowAny], url_path='about-us-photos')
+    def about_us_photos(self, request):
+        """
+        Public endpoint returning up to 6 curated product photos for the About Us page.
+        """
+        return Response(self._serialize_about_us_photos(request=request))
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAdmin], url_path='toggle-about-us')
+    def toggle_about_us(self, request, slug=None):
+        """
+        Toggles whether a product's primary photo is displayed in the 6-slot About Us page showcase.
+        Enforces a strict maximum of 6 selected products and keeps slot numbering (1..6) sequential.
+        """
+        MAX_ABOUT_PHOTOS = 6
+        with transaction.atomic():
+            product = self.get_object()
+            if product.show_in_about:
+                product.show_in_about = False
+                product.about_display_order = None
+                product.save(update_fields=['show_in_about', 'about_display_order'])
+
+                remaining = list(
+                    Product.objects.select_for_update()
+                    .filter(show_in_about=True)
+                    .order_by('about_display_order', 'id')
+                )
+                for idx, item in enumerate(remaining, 1):
+                    if item.about_display_order != idx:
+                        item.about_display_order = idx
+                        item.save(update_fields=['about_display_order'])
+
+                about_items = self._serialize_about_us_photos(request=request)
+                return Response({
+                    "id": product.id,
+                    "slug": product.slug,
+                    "title": product.title,
+                    "show_in_about": False,
+                    "about_display_order": None,
+                    "about_count": len(about_items),
+                    "max_limit": MAX_ABOUT_PHOTOS,
+                    "about_photos": about_items,
+                    "message": f'"{product.title}" removed from About Us photos ({len(about_items)}/{MAX_ABOUT_PHOTOS}).',
+                })
+
+            current_selected = list(
+                Product.objects.select_for_update()
+                .filter(show_in_about=True)
+                .order_by('about_display_order', 'id')
+            )
+            if len(current_selected) >= MAX_ABOUT_PHOTOS:
+                return Response(
+                    {
+                        "error": f"Maximum {MAX_ABOUT_PHOTOS} photos allowed for About Us page ({MAX_ABOUT_PHOTOS}/{MAX_ABOUT_PHOTOS}). Remove one first.",
+                        "about_count": len(current_selected),
+                        "max_limit": MAX_ABOUT_PHOTOS,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            primary_img = product.images.filter(is_primary=True).first() or product.images.first()
+            has_img = bool(primary_img and (primary_img.image or primary_img.image_url))
+            if not has_img:
+                return Response(
+                    {"error": "This product has no photo uploaded. Please upload a product image first."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            for idx, item in enumerate(current_selected, 1):
+                if item.about_display_order != idx:
+                    item.about_display_order = idx
+                    item.save(update_fields=['about_display_order'])
+
+            new_slot = len(current_selected) + 1
+            product.show_in_about = True
+            product.about_display_order = new_slot
+            product.save(update_fields=['show_in_about', 'about_display_order'])
+
+        about_items = self._serialize_about_us_photos(request=request)
+        return Response({
+            "id": product.id,
+            "slug": product.slug,
+            "title": product.title,
+            "show_in_about": True,
+            "about_display_order": new_slot,
+            "about_count": len(about_items),
+            "max_limit": MAX_ABOUT_PHOTOS,
+            "about_photos": about_items,
+            "message": f'"{product.title}" set in About Us photos ({new_slot}/{MAX_ABOUT_PHOTOS}).',
         })
 
     @action(detail=True, methods=['post'], permission_classes=[IsStaffOrAdmin], url_path='push-to-portfolio')
