@@ -507,50 +507,54 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
           </button>
         </div>
 
-        {/* Services Cards Grid - Live Data */}
+        {/* Services / Studio Showcase Cards Grid (Display Only - Non-clickable) */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {servicesToDisplay.map((service, index) => (
-            <motion.div
-              key={service.slug || index}
-              initial={{ opacity: 0, y: 25 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-50px' }}
-              transition={{ duration: 0.4, delay: index * 0.08 }}
-              className="bg-white border border-[#E8D7B7] rounded-3xl p-6 hover:border-[#D9B66F] hover:-translate-y-1.5 transition-all duration-300 shadow-sm hover:shadow-xl space-y-4 flex flex-col justify-between group cursor-pointer"
-              onClick={() => onNavigate('cad-service', service.slug)}
-            >
-              <div className="space-y-3">
-                <div className="aspect-[16/9] relative rounded-2xl overflow-hidden border border-[#E8D7B7] bg-[#FFF9F0]">
-                  <img
-                    src={resolveServiceImage(service, index)}
-                    alt={service.title}
-                    onError={handleImgError}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
-                  <span className="absolute bottom-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/95 backdrop-blur-md border border-[#E8D7B7] text-[10px] font-mono text-[#17345C] font-semibold shadow-sm">
-                    Foundry Ready
-                  </span>
-                </div>
+          {servicesToDisplay.map((service, index) => {
+            const curated = aboutUsPhotos[index];
+            const cardTitle = curated?.title || service.title;
+            const cardSubtitle = curated
+              ? curated.category_name || 'Shiuli Studio CAD Design'
+              : service.subtitle;
 
-                <div className="space-y-1 text-left">
-                  <h3 className="text-xl font-serif font-bold text-[#17345C] group-hover:text-[#B88732] transition-colors">
-                    {service.title}
-                  </h3>
-                  <p className="text-xs font-semibold text-[#B88732] line-clamp-1">
-                    {service.subtitle}
-                  </p>
-                  <p className="text-xs text-[#687386] line-clamp-2 pt-1 leading-relaxed">
-                    {service.intro_text}
-                  </p>
-                </div>
-              </div>
+            return (
+              <motion.div
+                key={curated?.id ? `curated-${curated.id}` : service.slug || index}
+                initial={{ opacity: 0, y: 25 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, margin: '-50px' }}
+                transition={{ duration: 0.4, delay: index * 0.08 }}
+                className="bg-white border border-[#E8D7B7] rounded-3xl p-5 hover:border-[#D9B66F] transition-all duration-300 shadow-sm hover:shadow-md space-y-4 flex flex-col justify-between group"
+              >
+                <div className="space-y-3">
+                  <div className="aspect-[4/3] relative rounded-2xl overflow-hidden border border-[#E8D7B7] bg-white p-3 flex items-center justify-center">
+                    <img
+                      src={resolveServiceImage(service, index)}
+                      alt={cardTitle}
+                      onError={handleImgError}
+                      className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-500"
+                    />
+                    <span className="absolute bottom-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/95 backdrop-blur-md border border-[#E8D7B7] text-[10px] font-mono text-[#17345C] font-semibold shadow-sm">
+                      Foundry Ready
+                    </span>
+                  </div>
 
-              <div className="pt-2 text-xs font-semibold text-[#B88732] group-hover:text-[#17345C] flex items-center gap-1.5 transition-colors">
-                <span>Learn More</span>
-                <ChevronRight className="w-4 h-4 transform group-hover:translate-x-1 transition-transform" />
-              </div>
-            </motion.div>
-          ))}
+                  <div className="space-y-1 text-left">
+                    <h3 className="text-lg font-serif font-bold text-[#17345C] line-clamp-1">
+                      {cardTitle}
+                    </h3>
+                    <p className="text-xs font-semibold text-[#B88732] line-clamp-1">
+                      {cardSubtitle}
+                    </p>
+                    {!curated && service.intro_text && (
+                      <p className="text-xs text-[#687386] line-clamp-2 pt-0.5 leading-relaxed">
+                        {service.intro_text}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            );
+          })}
         </div>
       </section>
 
