@@ -325,7 +325,14 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ onNavigate }) => {
   const resetFilters = () => {
     setSelectedCategory('');
     setSelectedProjectType('');
+    setDisplayCount(8);
+    setSpotlightIndex(0);
   };
+
+  useEffect(() => {
+    setDisplayCount(8);
+    setSpotlightIndex(0);
+  }, [selectedCategory, selectedProjectType]);
 
   const isFilterActive = Boolean(selectedCategory || selectedProjectType);
 
@@ -374,7 +381,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ onNavigate }) => {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.4 }}
-      className="min-h-screen bg-[#FFFDF9] text-[#17243B] font-sans relative overflow-hidden text-left"
+      className="min-h-screen bg-[#FFFDF9] text-[#17243B] font-sans relative overflow-x-clip text-left"
     >
       {/* Background Soft Accent Orbs */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[900px] h-[350px] bg-gradient-to-b from-[#D9B66F]/10 via-[#FFF9F0] to-transparent blur-3xl pointer-events-none" />
@@ -578,23 +585,23 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ onNavigate }) => {
           </div>
 
           {activeSpotlightItem && (
-            <div className="bg-white border border-[#E8D7B7] rounded-3xl p-6 sm:p-8 shadow-md relative overflow-hidden text-left">
+            <div className="bg-white border border-[#E8D7B7] rounded-3xl p-5 sm:p-8 shadow-md relative overflow-hidden text-left">
               <AnimatePresence mode="wait">
                 <motion.div
                   key={activeSpotlightItem.id || spotlightIndex}
-                  initial={{ opacity: 0, x: 20 }}
+                  initial={{ opacity: 0, x: 16 }}
                   animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -20 }}
-                  transition={{ duration: 0.4, ease: 'easeOut' }}
-                  className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center"
+                  exit={{ opacity: 0, x: -16 }}
+                  transition={{ duration: 0.3, ease: 'easeOut' }}
+                  className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center"
                 >
-                  <div className="lg:col-span-7 relative group">
-                    <div className="aspect-[16/10] relative rounded-2xl overflow-hidden bg-[#FFF9F0] border border-[#E8D7B7] shadow-sm">
+                  <div className="lg:col-span-6 relative group">
+                    <div className="aspect-[4/3] w-full max-h-[380px] relative rounded-2xl overflow-hidden bg-white border border-[#E8D7B7] p-4 flex items-center justify-center shadow-xs">
                       <img
                         src={getOptimizedImageUrl(activeSpotlightItem.primary_image, activeSpotlightItem.category_slug)}
                         alt={activeSpotlightItem.title}
                         onError={(e) => handleImgError(e, activeSpotlightItem.category_slug)}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                        className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-500"
                       />
                       <div className="absolute top-3 left-3 flex gap-2">
                         {activeSpotlightItem.is_ai_project ? (
@@ -610,36 +617,59 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ onNavigate }) => {
                     </div>
                   </div>
 
-                  <div className="lg:col-span-5 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-mono text-[#B88732] font-bold uppercase tracking-wider">
+                  <div className="lg:col-span-6 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#FFF9F0] border border-[#E8D7B7] text-xs font-mono text-[#B88732] font-bold uppercase tracking-wider">
                         {activeSpotlightItem.category_name || 'Haute Joaillerie'}
                       </span>
-                      <span className="text-[11px] font-mono text-[#687386]">
+                      <span className="text-[11px] font-mono text-[#687386] font-semibold">
                         Slide {spotlightIndex + 1} of {spotlightItems.length}
                       </span>
                     </div>
 
-                    <h3 className="text-2xl sm:text-3xl font-serif font-extrabold text-[#17345C]">
+                    <h3 className="text-xl sm:text-2xl lg:text-3xl font-serif font-extrabold text-[#17345C] leading-snug line-clamp-2">
                       {activeSpotlightItem.title}
                     </h3>
-                    
-                    <p className="text-[#687386] text-xs sm:text-sm leading-relaxed font-normal">
+
+                    <p className="text-[#687386] text-xs sm:text-sm leading-relaxed font-normal line-clamp-4">
                       {activeSpotlightItem.description}
                     </p>
 
+                    {((activeSpotlightItem as any).specs?.metal_weight_grams ||
+                      (activeSpotlightItem as any).specs?.stone_count ||
+                      activeSpotlightItem.completed_date) && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-mono">
+                        {(activeSpotlightItem as any).specs?.metal_weight_grams && (
+                          <span className="px-2.5 py-1 rounded-lg bg-[#FFF9F0] border border-[#E8D7B7] text-[#17345C] font-semibold">
+                            Weight: {(activeSpotlightItem as any).specs.metal_weight_grams}g
+                          </span>
+                        )}
+                        {Number((activeSpotlightItem as any).specs?.stone_count) > 0 && (
+                          <span className="px-2.5 py-1 rounded-lg bg-[#FFF9F0] border border-[#E8D7B7] text-[#17345C] font-semibold">
+                            Stones: {(activeSpotlightItem as any).specs.stone_count}
+                          </span>
+                        )}
+                        {activeSpotlightItem.completed_date && (
+                          <span className="px-2.5 py-1 rounded-lg bg-[#FFF9F0] border border-[#E8D7B7] text-[#687386]">
+                            {activeSpotlightItem.completed_date}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     {activeSpotlightItem.craftsman_note && (
-                      <div className="p-3.5 rounded-2xl bg-[#FFF9F0] border border-[#E8D7B7] text-xs text-[#17345C] italic">
+                      <div className="p-3 rounded-2xl bg-[#FFF9F0] border border-[#E8D7B7] text-xs text-[#17345C] italic line-clamp-2">
                         "{activeSpotlightItem.craftsman_note}"
                       </div>
                     )}
 
-                    <div className="pt-2 flex flex-wrap items-center gap-4">
+                    <div className="pt-1 flex flex-wrap items-center gap-3">
                       <button
+                        type="button"
                         onClick={() => openLightbox(activeSpotlightItem)}
                         className="px-6 py-3 btn-gold-luxury text-[#17345C] font-extrabold text-xs rounded-xl shadow-md flex items-center gap-2 cursor-pointer"
                       >
-                        <span>Inspect Portfolio Details</span>
+                        <span>Inspect Full Specifications</span>
                         <ArrowRight className="w-4 h-4" />
                       </button>
                     </div>
@@ -647,12 +677,13 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ onNavigate }) => {
                 </motion.div>
               </AnimatePresence>
 
-              {/* Indicator Dots Bar */}
+              {/* Compact Indicator Dots Bar (capped cleanly for large portfolios) */}
               {spotlightItems.length > 1 && (
-                <div className="mt-6 pt-4 border-t border-[#E8D7B7] flex items-center justify-center gap-2">
-                  {spotlightItems.map((_, idx) => (
+                <div className="mt-5 pt-4 border-t border-[#E8D7B7] flex items-center justify-center gap-1.5 flex-wrap">
+                  {spotlightItems.slice(0, 12).map((_, idx) => (
                     <button
                       key={idx}
+                      type="button"
                       onClick={() => setSpotlightIndex(idx)}
                       className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
                         spotlightIndex === idx
@@ -662,6 +693,11 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ onNavigate }) => {
                       title={`Go to slide ${idx + 1}`}
                     />
                   ))}
+                  {spotlightItems.length > 12 && (
+                    <span className="ml-2 text-[11px] font-mono text-[#687386]">
+                      +{spotlightItems.length - 12} more
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -702,72 +738,68 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({ onNavigate }) => {
           </div>
         ) : (
           <div className="space-y-8">
-            {/* Uniform Grid Layout — All cards equal height & size */}
+            {/* Uniform Grid Layout — All cards equal height & uncropped */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-              <AnimatePresence>
-                {visibleGridItems.map((item, idx) => (
-                  <motion.div
-                    key={item.id || idx}
-                    layout
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.96 }}
-                    transition={{ duration: 0.35, delay: (idx % 4) * 0.06 }}
-                    onClick={() => openLightbox(item)}
-                    className="flex flex-col h-full bg-white border border-[#E8D7B7] rounded-3xl overflow-hidden hover:border-[#D9B66F] hover:-translate-y-1 hover:shadow-lg transition-all duration-300 cursor-pointer group relative text-left"
-                  >
-                    {/* Fixed Height Uniform Image Container */}
-                    <div className="relative h-64 sm:h-72 w-full bg-[#FFF9F0] overflow-hidden flex items-center justify-center shrink-0 border-b border-[#E8D7B7]">
-                      <img
-                        src={getOptimizedImageUrl(item.primary_image, item.category_slug)}
-                        alt={item.title}
-                        onError={(e) => handleImgError(e, item.category_slug)}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
-                      />
+              {visibleGridItems.map((item, idx) => (
+                <motion.div
+                  key={item.id || idx}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.25, delay: (idx % 4) * 0.04 }}
+                  onClick={() => openLightbox(item)}
+                  className="flex flex-col bg-white border border-[#E8D7B7] rounded-3xl overflow-hidden hover:border-[#D9B66F] hover:-translate-y-1 hover:shadow-lg transition-all duration-300 cursor-pointer group relative text-left"
+                >
+                  {/* Uncropped Studio Image Container */}
+                  <div className="relative aspect-[4/3] w-full bg-white p-3 overflow-hidden flex items-center justify-center shrink-0 border-b border-[#E8D7B7]">
+                    <img
+                      src={getOptimizedImageUrl(item.primary_image, item.category_slug)}
+                      alt={item.title}
+                      onError={(e) => handleImgError(e, item.category_slug)}
+                      className="w-full h-full object-contain group-hover:scale-[1.04] transition-transform duration-500 ease-out"
+                    />
 
-                      {/* ALWAYS VISIBLE AI Sparkle Badge */}
-                      {item.is_ai_project && (
-                        <div className="absolute top-3 left-3 bg-white/95 border border-[#E8D7B7] text-[#17345C] px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-sm z-10">
-                          <Sparkles className="w-3.5 h-3.5 text-[#B88732]" /> AI Project
-                        </div>
-                      )}
-                      {item.is_custom_project && !item.is_ai_project && (
-                        <div className="absolute top-3 left-3 bg-white/95 border border-[#E8D7B7] text-[#17345C] px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-sm z-10">
-                          <Gem className="w-3.5 h-3.5 text-[#B88732]" /> Custom Project
-                        </div>
-                      )}
+                    {/* Project Badge */}
+                    {item.is_ai_project && (
+                      <div className="absolute top-3 left-3 bg-white/95 border border-[#E8D7B7] text-[#17345C] px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-sm z-10">
+                        <Sparkles className="w-3.5 h-3.5 text-[#B88732]" /> AI Project
+                      </div>
+                    )}
+                    {item.is_custom_project && !item.is_ai_project && (
+                      <div className="absolute top-3 left-3 bg-white/95 border border-[#E8D7B7] text-[#17345C] px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-sm z-10">
+                        <Gem className="w-3.5 h-3.5 text-[#B88732]" /> Custom Project
+                      </div>
+                    )}
 
-                      {/* Hover Overlay Details */}
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#17345C]/90 via-[#17345C]/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 p-5 flex flex-col justify-end text-left space-y-2">
-                        <span className="text-[10px] font-mono text-[#D9B66F] uppercase font-bold">
-                          {item.category_name || 'Jewelry CAD'} • {item.is_ai_project ? 'AI Project' : 'Custom Project'}
-                        </span>
-                        <h4 className="font-serif font-extrabold text-white text-base leading-snug">
-                          {item.title}
-                        </h4>
-                        <p className="text-[11px] text-slate-200 line-clamp-2 font-normal">
-                          {item.description}
-                        </p>
-                        <div className="pt-1 flex items-center gap-1.5 text-xs font-bold text-[#D9B66F]">
-                          <Eye className="w-4 h-4 text-[#D9B66F]" /> View Full Details
-                        </div>
+                    {/* Hover Overlay Details */}
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#17345C]/90 via-[#17345C]/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 p-5 flex flex-col justify-end text-left space-y-1.5">
+                      <span className="text-[10px] font-mono text-[#D9B66F] uppercase font-bold">
+                        {item.category_name || 'Jewelry CAD'} • {item.is_ai_project ? 'AI Project' : 'Custom Project'}
+                      </span>
+                      <h4 className="font-serif font-extrabold text-white text-sm leading-snug line-clamp-2">
+                        {item.title}
+                      </h4>
+                      <p className="text-[11px] text-slate-200 line-clamp-2 font-normal">
+                        {item.description}
+                      </p>
+                      <div className="pt-1 flex items-center gap-1.5 text-xs font-bold text-[#D9B66F]">
+                        <Eye className="w-4 h-4 text-[#D9B66F]" /> View Full Details
                       </div>
                     </div>
+                  </div>
 
-                    {/* Card Footer Info */}
-                    <div className="p-4 space-y-1 bg-white flex-1 flex flex-col justify-between">
-                      <div>
-                        <h4 className="font-serif font-bold text-[#17345C] text-sm truncate group-hover:text-[#B88732] transition-colors">
-                          {item.title}
-                        </h4>
-                        <p className="text-[10px] font-mono text-[#687386]">
-                          {item.category_name || 'Jewelry CAD'} • {item.completed_date || 'Recent'}
-                        </p>
-                      </div>
+                  {/* Card Footer Info */}
+                  <div className="p-4 space-y-1.5 bg-white flex-1 flex flex-col justify-between">
+                    <div>
+                      <h4 className="font-serif font-bold text-[#17345C] text-sm line-clamp-2 group-hover:text-[#B88732] transition-colors">
+                        {item.title}
+                      </h4>
+                      <p className="text-[11px] font-mono text-[#687386] mt-1">
+                        {item.category_name || 'Jewelry CAD'} • {item.completed_date || 'Studio CAD'}
+                      </p>
                     </div>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
+                  </div>
+                </motion.div>
+              ))}
             </div>
 
             {/* Load More Pagination Button */}
