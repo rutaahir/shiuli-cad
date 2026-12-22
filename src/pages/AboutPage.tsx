@@ -172,6 +172,8 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
   const [servicesData, setServicesData] = useState<any[]>([]);
   const [aboutUsPhotos, setAboutUsPhotos] = useState<any[]>([]);
   const [loadingServices, setLoadingServices] = useState<boolean>(true);
+  const [activePhotoIndex, setActivePhotoIndex] = useState<number>(0);
+  const [hoveredPhotoIndex, setHoveredPhotoIndex] = useState<number | null>(null);
 
   // Timeline Scroll Line Animation
   const timelineRef = useRef<HTMLDivElement>(null);
@@ -204,48 +206,56 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
     };
   }, []);
 
+  useEffect(() => {
+    if (hoveredPhotoIndex !== null) return;
+    const timer = window.setInterval(() => {
+      setActivePhotoIndex((prev) => (prev + 1) % 6);
+    }, 2600);
+    return () => window.clearInterval(timer);
+  }, [hoveredPhotoIndex]);
+
   const fallbackServices = [
     {
       title: 'Ring CAD Design',
       slug: 'ring-cad-design',
       subtitle: 'Solitaires, Halos & Eternity Bands',
       intro_text: 'Precision ring CAD engineering calibrated for finger sizes, stone bearing seats, and +1.25% foundry shrinkage.',
-      hero_image: '/unsplash-img/photo-1605100804763-247f67b3557e?auto=format&fit=crop&w=400&q=80',
+      hero_image: '/unsplash-img/photo-1605100804763-247f67b3557e?auto=format&fit=max&w=1200&q=85',
     },
     {
       title: 'Earring CAD Design',
       slug: 'earring-cad-design',
       subtitle: 'Studs, Jhumkas & Drop Earrings',
       intro_text: '3D earring CAD modelling with pre-notched post mechanisms, friction clips, and weight hollowing.',
-      hero_image: '/unsplash-img/photo-1535632066927-ab7c9ab60908?auto=format&fit=crop&w=400&q=80',
+      hero_image: '/unsplash-img/photo-1630019852942-f89202989a59?auto=format&fit=max&w=1200&q=85',
     },
     {
       title: 'Pendant CAD Design',
       slug: 'pendant-cad-design',
       subtitle: 'Solitaire Drops & Medallions',
       intro_text: 'High-detail pendant CAD models with integrated bail chain clearance and micro-pavé borders.',
-      hero_image: '/unsplash-img/photo-1515562141207-7a88fb7ce338?auto=format&fit=crop&w=400&q=80',
+      hero_image: '/unsplash-img/photo-1599643478518-a784e5dc4c8f?auto=format&fit=max&w=1200&q=85',
     },
     {
       title: 'Necklace CAD Design',
       slug: 'necklace-cad-design',
       subtitle: 'Bridal Chokers & Diamond Collar Suites',
       intro_text: 'Articulated necklace link assemblies with 0.15mm mechanical tolerances for fluid neck drape.',
-      hero_image: '/unsplash-img/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&w=400&q=80',
+      hero_image: '/unsplash-img/photo-1599643477877-530eb83abc8e?auto=format&fit=max&w=1200&q=85',
     },
     {
       title: 'Bracelet CAD Design',
       slug: 'bracelet-cad-design',
       subtitle: 'Tennis Bracelets & Hinged Cuffs',
       intro_text: 'Continuous stone channel alignment and double-latch box clasp engineering for smooth wrist movement.',
-      hero_image: '/unsplash-img/photo-1611591475140-be38b638ed3d?auto=format&fit=crop&w=400&q=80',
+      hero_image: '/unsplash-img/photo-1611591475140-be38b638ed3d?auto=format&fit=max&w=1200&q=85',
     },
     {
       title: 'Bridal Jewellery CAD',
       slug: 'bridal-jewellery-cad',
       subtitle: 'Haute Joaillerie Engagement & Wedding Suites',
       intro_text: 'Unified bridal suites matching ring, pendant, earring, and bangle design motifs for commercial production.',
-      hero_image: '/unsplash-img/photo-1515562141207-7a88fb7ce338?auto=format&fit=crop&w=400&q=80',
+      hero_image: '/unsplash-img/photo-1515562141207-7a88fb7ce338?auto=format&fit=max&w=1200&q=85',
     },
   ];
 
@@ -277,14 +287,18 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
         : '';
 
     if (liveProducts && liveProducts.length > 0) {
+      const curatedIds = new Set(aboutUsPhotos.map((a) => a.id));
+      const curatedUrls = new Set(aboutUsPhotos.map((a) => a.primary_image).filter(Boolean));
+      const available = liveProducts.filter((p) => {
+        const pImg = p.primary_image || (p as any).image;
+        return pImg && !curatedIds.has(p.id) && !curatedUrls.has(pImg);
+      });
       const matched =
-        liveProducts.find((p) => {
-          const pAny = p as any;
+        available.find((p) => {
           const cat = String(p.category || p.category_name || '').toLowerCase();
           const pTitle = String(p.title || '').toLowerCase();
-          const hasImg = Boolean(p.primary_image || pAny.image);
-          return keyword ? (hasImg && (cat.includes(keyword) || pTitle.includes(keyword))) : hasImg;
-        }) || liveProducts.find((p) => Boolean(p.primary_image || (p as any).image));
+          return keyword ? cat.includes(keyword) || pTitle.includes(keyword) : true;
+        }) || available[typeof index === 'number' ? index % Math.max(1, available.length) : 0];
       const matchedImg = matched?.primary_image || (matched as any)?.image;
       if (matchedImg) {
         return getOptimizedImageUrl(matchedImg);
@@ -292,14 +306,14 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
     }
 
     const fallbackMap: Record<string, string> = {
-      ring: 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&w=600&q=80',
-      earring: 'https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?auto=format&fit=crop&w=600&q=80',
-      pendant: 'https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?auto=format&fit=crop&w=600&q=80',
-      necklace: 'https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&w=600&q=80',
-      bracelet: 'https://images.unsplash.com/photo-1611591475140-be38b638ed3d?auto=format&fit=crop&w=600&q=80',
-      bangle: 'https://images.unsplash.com/photo-1603561591411-07134e71a2a9?auto=format&fit=crop&w=600&q=80',
+      ring: 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=max&w=1200&q=85',
+      earring: 'https://images.unsplash.com/photo-1630019852942-f89202989a59?auto=format&fit=max&w=1200&q=85',
+      pendant: 'https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?auto=format&fit=max&w=1200&q=85',
+      necklace: 'https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=max&w=1200&q=85',
+      bracelet: 'https://images.unsplash.com/photo-1611591475140-be38b638ed3d?auto=format&fit=max&w=1200&q=85',
+      bangle: 'https://images.unsplash.com/photo-1603561591411-07134e71a2a9?auto=format&fit=max&w=1200&q=85',
     };
-    return fallbackMap[keyword] || 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&w=600&q=80';
+    return fallbackMap[keyword] || 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=max&w=1200&q=85';
   };
 
   const milestones = [
@@ -507,51 +521,83 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
           </button>
         </div>
 
-        {/* Services / Studio Showcase Cards Grid (Display Only - Non-clickable) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {servicesToDisplay.map((service, index) => {
+        {/* Pure Animated 6-Photo Gallery Grid (Images Only - Non-clickable) */}
+        <div
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
+          style={{ perspective: 1200 }}
+        >
+          {Array.from({ length: 6 }).map((_, index) => {
             const curated = aboutUsPhotos[index];
-            const cardTitle = curated?.title || service.title;
-            const cardSubtitle = curated
-              ? curated.category_name || 'Shiuli Studio CAD Design'
-              : service.subtitle;
+            const service = servicesToDisplay[index] || fallbackServices[index];
+            const imgSrc = resolveServiceImage(service, index);
+            const isHighlighted =
+              hoveredPhotoIndex !== null
+                ? hoveredPhotoIndex === index
+                : activePhotoIndex === index;
 
             return (
               <motion.div
-                key={curated?.id ? `curated-${curated.id}` : service.slug || index}
-                initial={{ opacity: 0, y: 25 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: '-50px' }}
-                transition={{ duration: 0.4, delay: index * 0.08 }}
-                className="bg-white border border-[#E8D7B7] rounded-3xl p-5 hover:border-[#D9B66F] transition-all duration-300 shadow-sm hover:shadow-md space-y-4 flex flex-col justify-between group"
+                key={curated?.id ? `curated-${curated.id}` : service?.slug || index}
+                initial={{ opacity: 0, y: 28, scale: 0.94, rotateX: 8 }}
+                whileInView={{ opacity: 1, y: 0, scale: 1, rotateX: 0 }}
+                viewport={{ once: true, margin: '-40px' }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 140,
+                  damping: 18,
+                  delay: index * 0.08,
+                }}
+                animate={{
+                  y: isHighlighted ? -6 : 0,
+                  scale: isHighlighted ? 1.02 : 1,
+                }}
+                onMouseEnter={() => setHoveredPhotoIndex(index)}
+                onMouseLeave={() => setHoveredPhotoIndex(null)}
+                className={`relative aspect-[4/3] rounded-3xl overflow-hidden bg-white border transition-colors duration-500 ${
+                  isHighlighted
+                    ? 'border-[#D9B66F] shadow-[0_18px_42px_rgba(217,182,111,0.28)]'
+                    : 'border-[#E8D7B7] shadow-sm'
+                }`}
               >
-                <div className="space-y-3">
-                  <div className="aspect-[4/3] relative rounded-2xl overflow-hidden border border-[#E8D7B7] bg-white p-3 flex items-center justify-center">
-                    <img
-                      src={resolveServiceImage(service, index)}
-                      alt={cardTitle}
-                      onError={handleImgError}
-                      className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-500"
-                    />
-                    <span className="absolute bottom-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/95 backdrop-blur-md border border-[#E8D7B7] text-[10px] font-mono text-[#17345C] font-semibold shadow-sm">
-                      Foundry Ready
-                    </span>
-                  </div>
+                {/* Ambient Edge-Matched Backdrop (eliminates harsh sidebars while keeping photo 100% uncropped) */}
+                <img
+                  src={imgSrc}
+                  alt=""
+                  aria-hidden="true"
+                  onError={handleImgError}
+                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-30 pointer-events-none select-none"
+                />
 
-                  <div className="space-y-1 text-left">
-                    <h3 className="text-lg font-serif font-bold text-[#17345C] line-clamp-1">
-                      {cardTitle}
-                    </h3>
-                    <p className="text-xs font-semibold text-[#B88732] line-clamp-1">
-                      {cardSubtitle}
-                    </p>
-                    {!curated && service.intro_text && (
-                      <p className="text-xs text-[#687386] line-clamp-2 pt-0.5 leading-relaxed">
-                        {service.intro_text}
-                      </p>
-                    )}
-                  </div>
-                </div>
+                {/* Soft Studio Vignette */}
+                <div className="absolute inset-0 bg-gradient-to-br from-white/30 via-transparent to-[#FFF9F0]/40 pointer-events-none" />
+
+                {/* Main Uncropped High-Resolution Photo */}
+                <motion.img
+                  src={imgSrc}
+                  alt={curated?.title || service?.title || `Shiuli CAD Showcase ${index + 1}`}
+                  onError={handleImgError}
+                  animate={{ scale: isHighlighted ? 1.04 : 1 }}
+                  transition={{ duration: 0.7, ease: 'easeOut' }}
+                  className="relative z-10 w-full h-full object-contain p-3 sm:p-4 select-none pointer-events-none"
+                />
+
+                {/* Luxury Golden Light-Sweep Animation on Active / Hover */}
+                {isHighlighted && (
+                  <motion.div
+                    key={`sheen-${index}-${hoveredPhotoIndex === index ? 'hover' : 'auto'}`}
+                    initial={{ x: '-120%', opacity: 0.7 }}
+                    animate={{ x: '220%', opacity: 0 }}
+                    transition={{ duration: 1.15, ease: 'easeInOut' }}
+                    className="pointer-events-none absolute inset-y-0 left-0 w-1/2 z-20 -skew-x-12 bg-gradient-to-r from-transparent via-[#FFF9F0]/60 to-transparent"
+                  />
+                )}
+
+                {/* Subtle Golden Corner Framing Accents */}
+                <div
+                  className={`pointer-events-none absolute inset-2.5 rounded-2xl border transition-opacity duration-500 z-20 ${
+                    isHighlighted ? 'border-[#D9B66F]/60 opacity-100' : 'border-[#E8D7B7]/30 opacity-0'
+                  }`}
+                />
               </motion.div>
             );
           })}
