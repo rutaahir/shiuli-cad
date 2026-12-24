@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from apps.accounts.serializers import UserSerializer
+from apps.catalog.pricing_service import get_usd_to_inr_rate
 from .models import (
     Payment, Settlement, PaymentPlanTemplate, PaymentPlanTemplateStage,
     OrderPaymentStage, ClientWallet, ClientCreditAccount, WalletCreditTransaction
@@ -28,7 +29,6 @@ class OrderPaymentStageSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'order', 'amount', 'paid_at']
 
     def get_amount_usd(self, obj):
-        from apps.catalog.pricing_service import get_usd_to_inr_rate
         amt = float(obj.amount or 0)
         order = getattr(obj, 'order', None)
         if (order and getattr(order, 'currency', 'INR') == 'USD') or amt <= 500:

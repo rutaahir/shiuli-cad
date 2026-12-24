@@ -103,6 +103,8 @@ class ProductViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
 
         if self.action in ['list', 'retrieve', 'storage_config', 'about_us_photos']:
+            if self.action == 'list' and self.request.query_params.get('scope') == 'mine':
+                return [IsStaffOrAdmin()]
             return [permissions.AllowAny()]
         elif self.action in ['create', 'upload_image', 'upload_file', 'gdrive_upload_session', 'gdrive_upload_complete', 'gdrive_status', 'toggle_active', 'toggle_featured', 'push_to_portfolio', 'destroy']:
             return [IsStaffOrAdmin()]
@@ -182,7 +184,9 @@ class ProductViewSet(viewsets.ModelViewSet):
         scope = self.request.query_params.get('scope')
 
         # Staff requesting their own products in Staff Portal
-        if scope == 'mine' and user.is_authenticated:
+        if scope == 'mine':
+            if not user or not user.is_authenticated:
+                return queryset.none()
             return queryset.filter(uploaded_by=user).order_by('-created_at')
 
         # When staff is mutating (updating/deleting/toggling/uploading media), restrict to their own products
