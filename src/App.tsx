@@ -461,7 +461,7 @@ function MainApp() {
       handleNavigate('login');
       return null;
     }
-    if (currentUser?.role !== 'admin' && !currentUser?.is_superuser) {
+    if (currentUser?.role !== 'admin' && currentUser?.role !== 'staff_manager' && !currentUser?.is_superuser) {
       handleNavigate('home');
       return null;
     }
@@ -585,7 +585,7 @@ function MainApp() {
                     isSuper = Boolean(u.is_superuser);
                   } catch {}
                 }
-                if (role === 'admin' || isSuper) {
+                if (role === 'admin' || role === 'staff_manager' || isSuper) {
                   handleNavigate('admin');
                 } else if (role === 'staff') {
                   handleNavigate('staff-portal');

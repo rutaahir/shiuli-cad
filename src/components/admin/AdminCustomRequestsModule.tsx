@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../../services/api';
 import { appStore } from '../../services/store';
 import { StaffMember } from '../../types';
+import { useAuth } from '../../context/AuthContext';
 import { getLiveUsdToInrRate } from '../../utils/currencyHelper';
 import {
   AdminCreateOrderModal,
@@ -175,6 +176,8 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
   staffList = [],
   onOpenMasterOrder,
 }) => {
+  const { user } = useAuth();
+  const isStaffManager = Boolean(user?.role === 'staff_manager' && !user?.is_superuser);
   const [requests, setRequests] = useState<CustomRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedReqId, setSelectedReqId] = useState<number | null>(null);
@@ -793,7 +796,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
               Active: {negotiatingCount}
             </span>
             <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
-              Agreed: {agreedCount} (${formatUSD(totalAgreedValue)})
+              {isStaffManager ? `Agreed: ${agreedCount}` : `Agreed: ${agreedCount} ($${formatUSD(totalAgreedValue)})`}
             </span>
           </div>
         </div>
@@ -869,15 +872,17 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleOpenDirectOrder}
-            className="btn-gold-luxury px-3.5 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap"
-            title="Directly enter customer details and place an order"
-          >
-            <Plus className="w-3.5 h-3.5 stroke-[3]" />
-            <span>Place Order for Customer</span>
-          </button>
+          {!isStaffManager && (
+            <button
+              type="button"
+              onClick={handleOpenDirectOrder}
+              className="btn-gold-luxury px-3.5 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap"
+              title="Directly enter customer details and place an order"
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[3]" />
+              <span>Place Order for Customer</span>
+            </button>
+          )}
 
           <button
             onClick={fetchRequests}
@@ -962,7 +967,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                         >
                           {statusInfo.label}
                         </span>
-                        {req.order?.id && (
+                        {!isStaffManager && req.order?.id && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -986,22 +991,25 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                       <span className="truncate max-w-[130px] text-[#6B7280]">
                         {req.category_name || (req.ring_size ? `Ring (${req.ring_size})` : 'Bespoke CAD')}
                       </span>
-                      <span className="font-bold text-[#17243B]">
-                        {req.submission_intent === 'place_order' ? (
-                          <span className="text-[#C9A227]">Direct Order</span>
-                        ) : (
-                          `Est: $${req.estimated_price_shown ? formatUSD(req.estimated_price_shown) : '--'}`
-                        )}
-                      </span>
+                      {!isStaffManager && (
+                        <span className="font-bold text-[#17243B]">
+                          {req.submission_intent === 'place_order' ? (
+                            <span className="text-[#C9A227]">Direct Order</span>
+                          ) : (
+                            `Est: $${req.estimated_price_shown ? formatUSD(req.estimated_price_shown) : '--'}`
+                          )}
+                        </span>
+                      )}
                     </div>
 
-                    {hasCounterOffer && (
+                    {!isStaffManager && hasCounterOffer && (
                       <span className="mt-1.5 px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-bold text-[9px] flex items-center gap-1 w-fit">
                         <MessageSquare className="w-2.5 h-2.5" /> Counter Offer Received
                       </span>
                     )}
 
                     {/* Quick Action Bar on Card */}
+                    {!isStaffManager && (
                     <div className="mt-2 pt-1.5 border-t border-slate-200/50 flex items-center justify-end gap-1 opacity-80 hover:opacity-100">
                       <button
                         type="button"
@@ -1037,6 +1045,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                         <Trash2 className="w-3 h-3" />
                       </button>
                     </div>
+                    )}
                   </div>
                 );
               })}
@@ -1087,24 +1096,24 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                           <FileText className="w-3 h-3 text-blue-600" /> Free Quote Request
                         </span>
                       )}
-                      {activeReq.budget_range && (
+                      {!isStaffManager && activeReq.budget_range && (
                         <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-mono">
                           {activeReq.budget_range}
                         </span>
                       )}
                     </div>
 
-                    {/* Client Contact Details */}
+                    {/* Client Contact Details (Name only for Staff Manager) */}
                     <div className="flex items-center gap-3 text-xs text-[#6B7280] flex-wrap">
                       <span className="flex items-center gap-1 text-[#17243B] font-semibold">
                         <User className="w-3.5 h-3.5 text-[#C9A227]" /> {activeReq.contact_name || activeReq.client_name}
                       </span>
-                      {activeReq.contact_phone && (
+                      {!isStaffManager && activeReq.contact_phone && (
                         <span className="flex items-center gap-1">
                           <Phone className="w-3.5 h-3.5 text-slate-400" /> {activeReq.contact_phone}
                         </span>
                       )}
-                      {activeReq.contact_email && (
+                      {!isStaffManager && activeReq.contact_email && (
                         <span className="flex items-center gap-1">
                           <Mail className="w-3.5 h-3.5 text-slate-400" /> {activeReq.contact_email}
                         </span>
@@ -1134,7 +1143,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                     >
                       {getStatusBadge(activeReq).label}
                     </span>
-                    {activeReq.order?.id && (
+                    {!isStaffManager && activeReq.order?.id && (
                       <button
                         type="button"
                         onClick={() => onOpenMasterOrder?.(activeReq.order!.id)}
@@ -1148,7 +1157,8 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                   </div>
                 </div>
 
-                {/* Direct Place Order & Request Actions Toolbar */}
+                {/* Direct Place Order & Request Actions Toolbar (Admin Only) */}
+                {!isStaffManager && (
                 <div className="flex items-center gap-2 pt-2.5 border-t border-amber-200/60 flex-wrap">
                   <button
                     type="button"
@@ -1192,6 +1202,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                     <span>Delete</span>
                   </button>
                 </div>
+                )}
               </div>
 
               {/* 2. SPECIFICATION MATRIX & CONFIGURED PARAMETERS */}
@@ -1483,7 +1494,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                         <h4 className="font-bold text-xs text-[#17243B] truncate">
                           {activeReq.reference_product_title || 'Catalog Product'}
                         </h4>
-                        {activeReq.reference_product_price && (
+                        {!isStaffManager && activeReq.reference_product_price && (
                           <span className="text-xs font-mono font-bold text-slate-700 block mt-0.5">
                             Listed Store Price: ${Number(activeReq.reference_product_price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
@@ -1592,7 +1603,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
 
                   {/* Actions & Call Links */}
                   <div className="flex items-center gap-2 flex-wrap">
-                    {activeReq.contact_phone && (
+                    {!isStaffManager && activeReq.contact_phone && (
                       <div className="flex items-center gap-1.5">
                         <a
                           href={`tel:${activeReq.contact_phone}`}
@@ -1666,26 +1677,30 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                   >
                     + Call Log
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const stamp = `\n[💬 WhatsApp (${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})]: `;
-                      setAdminNotesDraft(prev => (prev ? prev.trim() + '\n' + stamp : stamp.trimStart()));
-                    }}
-                    className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white hover:bg-amber-100/80 border border-amber-300 text-amber-900 transition-colors cursor-pointer"
-                  >
-                    + WhatsApp Chat
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const stamp = `\n[✈️ Telegram (${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})]: `;
-                      setAdminNotesDraft(prev => (prev ? prev.trim() + '\n' + stamp : stamp.trimStart()));
-                    }}
-                    className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white hover:bg-sky-100/80 border border-sky-300 text-sky-900 transition-colors cursor-pointer"
-                  >
-                    + Telegram Chat
-                  </button>
+                  {!isStaffManager && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const stamp = `\n[💬 WhatsApp (${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})]: `;
+                          setAdminNotesDraft(prev => (prev ? prev.trim() + '\n' + stamp : stamp.trimStart()));
+                        }}
+                        className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white hover:bg-amber-100/80 border border-amber-300 text-amber-900 transition-colors cursor-pointer"
+                      >
+                        + WhatsApp Chat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const stamp = `\n[✈️ Telegram (${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})]: `;
+                          setAdminNotesDraft(prev => (prev ? prev.trim() + '\n' + stamp : stamp.trimStart()));
+                        }}
+                        className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white hover:bg-sky-100/80 border border-sky-300 text-sky-900 transition-colors cursor-pointer"
+                      >
+                        + Telegram Chat
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1708,7 +1723,8 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                   </button>
                 </div>
 
-                {/* Dedicated Quick Telegram / WhatsApp Note Adder */}
+                {/* Dedicated Quick Telegram / WhatsApp Note Adder (Admin Only) */}
+                {!isStaffManager && (
                 <div className="flex flex-col sm:flex-row items-center gap-2 pt-1 bg-amber-100/60 p-2.5 rounded-xl border border-amber-300/80">
                   <input
                     type="text"
@@ -1744,6 +1760,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                     </button>
                   </div>
                 </div>
+                )}
 
                 {/* Notes Textarea */}
                 <div className="relative">
@@ -1774,8 +1791,8 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                 </div>
               </div>
 
-              {/* 6. NEGOTIATION LOG */}
-              {activeReq.messages && activeReq.messages.length > 0 && (
+              {/* 6. NEGOTIATION LOG (Hidden for Staff Manager) */}
+              {!isStaffManager && activeReq.messages && activeReq.messages.length > 0 && (
                 <div className="bg-slate-50 border border-[#E8D7B7] p-3 rounded-xl space-y-2">
                   <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#17243B] uppercase tracking-wider border-b border-[#E8D7B7] pb-1">
                     <MessageSquare className="w-3.5 h-3.5 text-[#C9A227]" />
@@ -1823,8 +1840,8 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                 </div>
               )}
 
-              {/* 4. COMPACT ACTION DOCK (Send Quote or Accept Offer) */}
-              {(() => {
+              {/* 4. COMPACT ACTION DOCK (Send Quote or Accept Offer — Admin Only) */}
+              {!isStaffManager && (() => {
                 if (activeReq.status === 'agreed' || activeReq.status === 'in_progress') {
                   const effAdv = Number(activeReq.effective_advance_percentage ?? activeReq.advance_payment_percentage ?? defaultAdvancePct);
                   const orderObj = activeReq.order;

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { StaffMember } from '../../types';
 import { api } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { StaffAvatar } from '../common/StaffAvatar';
 import {
   Clock,
@@ -91,6 +92,8 @@ export const AdminDeadlinesModule: React.FC<AdminDeadlinesModuleProps> = ({
   staffList,
   onOpenMasterOrder,
 }) => {
+  const { user } = useAuth();
+  const isStaffManager = Boolean(user?.role === 'staff_manager' && !user?.is_superuser);
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -272,7 +275,7 @@ export const AdminDeadlinesModule: React.FC<AdminDeadlinesModuleProps> = ({
           String(item.raw.id),
           item.title,
           item.client.name,
-          item.client.email,
+          isStaffManager ? '' : item.client.email,
           item.staff.name,
           item.progress.stageLabel,
           item.progress.statusLabel,

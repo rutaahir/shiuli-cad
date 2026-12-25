@@ -598,6 +598,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </button>
                       )}
 
+                      {user?.role === 'staff_manager' && (
+                        <button
+                          onClick={() => {
+                            onNavigate('admin');
+                            setAccountDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-3 py-2 text-xs font-bold text-[#B88732] hover:bg-[#FFF9F0] rounded-xl transition-colors"
+                        >
+                          Staff Manager Portal
+                        </button>
+                      )}
+
                       {user?.role === 'staff' && (
                         <button
                           onClick={() => {

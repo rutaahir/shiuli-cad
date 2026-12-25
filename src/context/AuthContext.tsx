@@ -7,7 +7,7 @@ export interface UserProfile {
   email: string;
   first_name: string;
   last_name: string;
-  role: 'client' | 'staff' | 'admin';
+  role: 'client' | 'staff' | 'staff_manager' | 'admin';
   phone_number?: string;
   profile_photo?: string | null;
   is_staff?: boolean;

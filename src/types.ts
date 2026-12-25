@@ -126,7 +126,22 @@ export type AdminModuleId =
   | 'clients'
   | 'analytics'
   | 'notifications'
-  | 'settings';
+  | 'settings'
+  | 'staff-managers';
+
+export interface StaffManagerAccount {
+  id: number;
+  username: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  phone_number?: string;
+  profile_photo?: string | null;
+  role: 'staff_manager';
+  is_active: boolean;
+  date_joined?: string;
+  created_at?: string;
+}
 
 export interface StaffRegistrationDetails {
   application_id?: number | null;

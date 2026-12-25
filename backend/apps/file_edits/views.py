@@ -14,6 +14,7 @@ from .serializers import (
     FileEditNegotiationMessageSerializer
 )
 from apps.accounts.models import User
+from apps.core.permissions import IsAdminOrStaffManager, is_staff_manager_user
 from apps.custom_orders.models import Order
 from apps.custom_orders.services import create_notification, send_channel_message
 
@@ -96,7 +97,7 @@ class FileEditRequestViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if not user or not user.is_authenticated:
             return FileEditRequest.objects.none()
-        if getattr(user, 'role', None) == 'admin' or user.is_staff or user.is_superuser:
+        if getattr(user, 'role', None) in ['admin', 'staff_manager'] or user.is_staff or user.is_superuser:
             return FileEditRequest.objects.all().order_by('-created_at')
         if getattr(user, 'role', None) == 'staff':
             return FileEditRequest.objects.none()
@@ -263,7 +264,7 @@ class FileEditRequestViewSet(viewsets.ModelViewSet):
                 except Exception:
                     user = None
 
-        is_admin_or_staff = bool(user and (user.is_superuser or getattr(user, 'role', None) in ['admin', 'staff'] or getattr(user, 'is_staff', False)))
+        is_admin_or_staff = bool(user and (user.is_superuser or getattr(user, 'role', None) in ['admin', 'staff', 'staff_manager'] or getattr(user, 'is_staff', False)))
         if not is_admin_or_staff and (not user or instance.client_id != user.id):
             return Response({"error": "You do not have permission to download this CAD file."}, status=status.HTTP_403_FORBIDDEN)
 
@@ -332,6 +333,8 @@ class FileEditRequestViewSet(viewsets.ModelViewSet):
     # 4. TWO-WAY NEGOTIATION (CLIENT OR ADMIN COUNTER-OFFER)
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='negotiate')
     def negotiate(self, request, pk=None):
+        if is_staff_manager_user(request.user):
+            return Response({"error": "Staff Managers cannot negotiate pricing with customers."}, status=status.HTTP_403_FORBIDDEN)
         instance = self.get_object()
         user = request.user
         is_admin = bool(user.is_superuser or getattr(user, 'role', None) in ['admin', 'staff'] or user.is_staff)
@@ -386,6 +389,8 @@ class FileEditRequestViewSet(viewsets.ModelViewSet):
     # 5. ACCEPT QUOTE / OFFER (LOCKS AGREED PRICE)
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='accept-quote')
     def accept_quote(self, request, pk=None):
+        if is_staff_manager_user(request.user):
+            return Response({"error": "Staff Managers cannot accept or finalize customer quotations."}, status=status.HTTP_403_FORBIDDEN)
         instance = self.get_object()
         user = request.user
         is_admin = bool(user.is_superuser or getattr(user, 'role', None) in ['admin', 'staff'] or user.is_staff)
@@ -532,7 +537,7 @@ class FileEditRequestViewSet(viewsets.ModelViewSet):
     def reject(self, request, pk=None):
         instance = self.get_object()
         user = request.user
-        is_admin = bool(user.is_superuser or getattr(user, 'role', None) in ['admin', 'staff'] or user.is_staff)
+        is_admin = bool(user.is_superuser or getattr(user, 'role', None) in ['admin', 'staff', 'staff_manager'] or user.is_staff)
 
         if not is_admin and instance.client_id != user.id:
             return Response({"error": "You do not have permission to decline this request."}, status=status.HTTP_403_FORBIDDEN)
@@ -572,7 +577,7 @@ class FileEditRequestViewSet(viewsets.ModelViewSet):
         return Response(FileEditRequestSerializer(instance, context={'request': request}).data)
 
     # 8. UPDATE ADMIN NOTES
-    @action(detail=True, methods=['post', 'patch'], permission_classes=[IsAdminOrReadOnly], url_path='update-notes')
+    @action(detail=True, methods=['post', 'patch'], permission_classes=[IsAdminOrStaffManager], url_path='update-notes')
     def update_notes(self, request, pk=None):
         instance = self.get_object()
         notes = request.data.get('notes', request.data.get('admin_notes', ''))

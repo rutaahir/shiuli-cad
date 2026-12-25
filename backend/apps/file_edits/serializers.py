@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.core.permissions import is_staff_manager_user, mask_contact_text
 from .models import ModificationType, FileEditRequest, FileEditNegotiationMessage
 
 class ModificationTypeSerializer(serializers.ModelSerializer):
@@ -167,6 +168,30 @@ class FileEditRequestSerializer(serializers.ModelSerializer):
             'deliverables': OrderDeliverableSerializer(order.deliverables.all(), many=True, context={'request': request}).data,
             'milestones': OrderMilestoneSerializer(order.milestones.all(), many=True).data,
         }
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None) if request else None
+        if is_staff_manager_user(user):
+            for f in ['client_email', 'contact_email', 'contact_phone']:
+                if f in data:
+                    data[f] = ''
+            for f in [
+                'estimated_price_shown', 'estimated_price_shown_usd', 'estimated_price_shown_inr',
+                'quoted_price', 'quoted_price_usd', 'quoted_price_inr',
+                'agreed_price', 'agreed_price_usd', 'agreed_price_inr',
+            ]:
+                if f in data:
+                    data[f] = None
+            data['messages'] = []
+            for tf in ['description', 'admin_notes']:
+                if data.get(tf):
+                    data[tf] = mask_contact_text(data[tf])
+            if isinstance(data.get('converted_order_details'), dict):
+                data['converted_order_details']['total_price'] = None
+                data['converted_order_details']['payment_stages'] = []
+        return data
 
 
 

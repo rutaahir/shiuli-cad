@@ -58,7 +58,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
       if (onSuccess) {
         onSuccess();
       } else {
-        if (role === 'admin' || isSuper) {
+        if (role === 'admin' || role === 'staff_manager' || isSuper) {
           onNavigate('admin');
         } else if (role === 'staff') {
           onNavigate('staff-portal');
@@ -82,7 +82,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onSuccess }) =
       if (onSuccess) {
         onSuccess();
       } else {
-        if (role === 'admin') onNavigate('admin');
+        if (role === 'admin' || role === 'staff_manager') onNavigate('admin');
         else if (role === 'staff') onNavigate('staff-portal');
         else onNavigate('account');
       }

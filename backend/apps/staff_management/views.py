@@ -6,18 +6,23 @@ from rest_framework.views import APIView
 from apps.accounts.models import User, StaffProfile
 from apps.custom_orders.models import Order
 from apps.custom_orders.serializers import OrderSerializer
-from apps.core.permissions import IsAdmin, IsStaff, IsStaffOrAdmin
+from apps.core.permissions import IsAdmin, IsStaff, IsStaffOrAdmin, IsAdminOrStaffManager
 from .models import PlatformSettings
 from .serializers import (
     PlatformSettingsSerializer,
     StaffListSerializer,
     CreateStaffSerializer,
-    UpdateStaffSerializer
+    UpdateStaffSerializer,
+    StaffManagerListSerializer,
+    CreateStaffManagerSerializer,
+    UpdateStaffManagerSerializer,
 )
 
 class StaffViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
-        if self.action in ['list', 'retrieve', 'me_dashboard', 'performance']:
+        if self.action in ['list', 'retrieve']:
+            return [IsAdminOrStaffManager()]
+        if self.action in ['me_dashboard', 'performance']:
             return [IsStaffOrAdmin()]
         return [IsAdmin()]
 
@@ -165,6 +170,47 @@ class StaffViewSet(viewsets.ModelViewSet):
             "monthly_earnings_usd": round(monthly_earnings_usd, 2),
             "active_orders": OrderSerializer(active_order_objs, many=True, context={'request': request}).data
         })
+
+
+class StaffManagerViewSet(viewsets.ModelViewSet):
+    """
+    Admin-only CRUD for creating, activating/disabling, updating, and deleting Staff Manager accounts.
+    """
+    permission_classes = [IsAdmin]
+    pagination_class = None
+
+    def get_queryset(self):
+        return User.objects.filter(role=User.Role.STAFF_MANAGER).order_by('-date_joined', '-id')
+
+    def get_serializer_class(self):
+        if self.action == 'create':
+            return CreateStaffManagerSerializer
+        elif self.action in ['update', 'partial_update']:
+            return UpdateStaffManagerSerializer
+        return StaffManagerListSerializer
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAdmin], url_path='toggle-active')
+    def toggle_active(self, request, pk=None):
+        manager = self.get_object()
+        new_state = not bool(manager.is_active)
+        manager.is_active = new_state
+        manager.is_active_staff = new_state
+        manager.save(update_fields=['is_active', 'is_active_staff'])
+        return Response({
+            "id": manager.id,
+            "username": manager.username,
+            "is_active": manager.is_active,
+            "message": f"Staff Manager '{manager.username}' is now {'Active' if new_state else 'Disabled'}."
+        })
+
+    def destroy(self, request, *args, **kwargs):
+        manager = self.get_object()
+        username = manager.username
+        manager.delete()
+        return Response(
+            {"message": f"Staff Manager '{username}' has been permanently deleted."},
+            status=status.HTTP_200_OK
+        )
 
 
 from django.utils import timezone

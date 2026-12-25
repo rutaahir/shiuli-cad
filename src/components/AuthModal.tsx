@@ -298,7 +298,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (pendingIntent) {
           await executePendingIntent();
         } else {
-          if (userRole === 'admin') {
+          if (userRole === 'admin' || userRole === 'staff_manager') {
             window.location.href = '/admin';
           } else if (userRole === 'staff') {
             window.location.href = '/staff-portal';

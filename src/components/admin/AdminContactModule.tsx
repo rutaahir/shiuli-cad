@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { ContactMessageData } from '../../types';
 import {
   Mail,
@@ -20,6 +21,8 @@ import {
 } from 'lucide-react';
 
 export const AdminContactModule: React.FC = () => {
+  const { user } = useAuth();
+  const isStaffManager = Boolean(user?.role === 'staff_manager' && !user?.is_superuser);
   const [messages, setMessages] = useState<ContactMessageData[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -94,8 +97,8 @@ export const AdminContactModule: React.FC = () => {
     const matchesSubject = selectedSubject === 'all' ? true : m.subject === selectedSubject;
     const q = searchQuery.toLowerCase();
     const nameMatch = (m.name || '').toLowerCase().includes(q);
-    const emailMatch = (m.email || '').toLowerCase().includes(q);
-    const phoneMatch = (m.phone || '').toLowerCase().includes(q);
+    const emailMatch = !isStaffManager && (m.email || '').toLowerCase().includes(q);
+    const phoneMatch = !isStaffManager && (m.phone || '').toLowerCase().includes(q);
     const msgMatch = (m.message || '').toLowerCase().includes(q);
     const idMatch = `#${m.id}`.includes(q) || `msg-${m.id}`.includes(q);
 
@@ -275,11 +278,15 @@ export const AdminContactModule: React.FC = () => {
                       </div>
                     </td>
 
-                    {/* Client Details */}
+                    {/* Client Details (Name only for Staff Manager) */}
                     <td className="px-4 py-2.5">
                       <div className="font-semibold text-[#17243B]">{msg.name}</div>
-                      <div className="text-[10px] text-[#6B7280] font-mono">{msg.email}</div>
-                      {msg.phone && <div className="text-[10px] text-[#9CA3AF] font-mono">{msg.phone}</div>}
+                      {!isStaffManager && (
+                        <>
+                          <div className="text-[10px] text-[#6B7280] font-mono">{msg.email}</div>
+                          {msg.phone && <div className="text-[10px] text-[#9CA3AF] font-mono">{msg.phone}</div>}
+                        </>
+                      )}
                     </td>
 
                     {/* Subject / Topic */}
@@ -376,19 +383,23 @@ export const AdminContactModule: React.FC = () => {
               <div>
                 <span className="text-[#6B7280] font-mono text-[10px] uppercase block">Client Information</span>
                 <p className="font-bold text-[#17243B] text-sm mt-0.5">{selectedMsg.name}</p>
-                <div className="flex items-center gap-1.5 text-[#4B5563] mt-1 font-mono">
-                  <Mail className="w-3 h-3 text-[#17345C]" />
-                  <a href={`mailto:${selectedMsg.email}`} className="hover:underline text-[#17345C]">
-                    {selectedMsg.email}
-                  </a>
-                </div>
-                {selectedMsg.phone && (
-                  <div className="flex items-center gap-1.5 text-[#4B5563] mt-1 font-mono">
-                    <Phone className="w-3 h-3 text-[#1F9D66]" />
-                    <a href={`https://wa.me/${selectedMsg.phone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" className="hover:underline text-[#1F9D66]">
-                      {selectedMsg.phone} (WhatsApp)
-                    </a>
-                  </div>
+                {!isStaffManager && (
+                  <>
+                    <div className="flex items-center gap-1.5 text-[#4B5563] mt-1 font-mono">
+                      <Mail className="w-3 h-3 text-[#17345C]" />
+                      <a href={`mailto:${selectedMsg.email}`} className="hover:underline text-[#17345C]">
+                        {selectedMsg.email}
+                      </a>
+                    </div>
+                    {selectedMsg.phone && (
+                      <div className="flex items-center gap-1.5 text-[#4B5563] mt-1 font-mono">
+                        <Phone className="w-3 h-3 text-[#1F9D66]" />
+                        <a href={`https://wa.me/${selectedMsg.phone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" className="hover:underline text-[#1F9D66]">
+                          {selectedMsg.phone} (WhatsApp)
+                        </a>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -398,7 +409,7 @@ export const AdminContactModule: React.FC = () => {
                 <span className="text-[#6B7280] block text-[11px] font-mono mt-1">
                   Received: {new Date(selectedMsg.created_at).toLocaleString()}
                 </span>
-                {selectedMsg.ip_address && (
+                {!isStaffManager && selectedMsg.ip_address && (
                   <span className="text-[#9CA3AF] block text-[10px] font-mono mt-0.5">
                     IP: {selectedMsg.ip_address}
                   </span>
@@ -416,25 +427,29 @@ export const AdminContactModule: React.FC = () => {
 
             {/* Quick Actions */}
             <div className="pt-3 border-t border-[#E8D7B7] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <a
-                  href={`mailto:${selectedMsg.email}?subject=Re: ${encodeURIComponent(selectedMsg.subject || 'Shiuli CAD Studio Inquiry')}`}
-                  className="px-3.5 py-1.5 bg-[#17345C] text-white hover:bg-[#17243B] font-semibold text-xs rounded-lg flex items-center gap-1.5 shadow-sm transition-colors"
-                >
-                  <Send className="w-3.5 h-3.5 text-[#C9A227]" /> Reply via Email
-                </a>
-
-                {selectedMsg.phone && (
+              {!isStaffManager ? (
+                <div className="flex items-center gap-2">
                   <a
-                    href={`https://wa.me/${selectedMsg.phone.replace(/[^0-9]/g, '')}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3.5 py-1.5 bg-[#1F9D66] text-white hover:bg-[#198254] font-semibold text-xs rounded-lg flex items-center gap-1.5 shadow-sm transition-colors"
+                    href={`mailto:${selectedMsg.email}?subject=Re: ${encodeURIComponent(selectedMsg.subject || 'Shiuli CAD Studio Inquiry')}`}
+                    className="px-3.5 py-1.5 bg-[#17345C] text-white hover:bg-[#17243B] font-semibold text-xs rounded-lg flex items-center gap-1.5 shadow-sm transition-colors"
                   >
-                    <Phone className="w-3.5 h-3.5" /> WhatsApp
+                    <Send className="w-3.5 h-3.5 text-[#C9A227]" /> Reply via Email
                   </a>
-                )}
-              </div>
+
+                  {selectedMsg.phone && (
+                    <a
+                      href={`https://wa.me/${selectedMsg.phone.replace(/[^0-9]/g, '')}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3.5 py-1.5 bg-[#1F9D66] text-white hover:bg-[#198254] font-semibold text-xs rounded-lg flex items-center gap-1.5 shadow-sm transition-colors"
+                    >
+                      <Phone className="w-3.5 h-3.5" /> WhatsApp
+                    </a>
+                  )}
+                </div>
+              ) : (
+                <div />
+              )}
 
               <button
                 type="button"

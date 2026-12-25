@@ -16,6 +16,7 @@ import { AdminPaymentsModule } from '../components/admin/AdminPaymentsModule';
 import { AdminCreditsModule } from '../components/admin/AdminCreditsModule';
 import { AdminClientsModule } from '../components/admin/AdminClientsModule';
 import { AdminSettingsModule } from '../components/admin/AdminSettingsModule';
+import { AdminStaffManagersModule } from '../components/admin/AdminStaffManagersModule';
 
 import { AdminServicesModule } from '../components/admin/AdminServicesModule';
 import { AdminFileEditsModule } from '../components/admin/AdminFileEditsModule';
@@ -29,9 +30,25 @@ interface SuperAdminPageProps {
   initialTab?: AdminModuleId;
 }
 
+const STAFF_MANAGER_ALLOWED_MODULES: AdminModuleId[] = [
+  'file-edits',
+  'approvals',
+  'custom-requests',
+  'contact-inquiries',
+  'deadlines',
+];
+
 export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, initialTab }) => {
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
+  const isStaffManager = Boolean(user?.role === 'staff_manager' && !user?.is_superuser);
+
   const sanitizeModule = (mod?: AdminModuleId): AdminModuleId => {
+    if (isStaffManager) {
+      if (mod && STAFF_MANAGER_ALLOWED_MODULES.includes(mod)) {
+        return mod;
+      }
+      return 'custom-requests';
+    }
     if (!mod || (mod as string) === 'analytics' || (mod as string) === 'notifications') {
       return 'overview';
     }
@@ -41,12 +58,10 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
   const [activeModule, setActiveModuleState] = useState<AdminModuleId>(sanitizeModule(initialTab));
   const [highlightedOrderId, setHighlightedOrderId] = useState<number | null>(null);
 
-  // Sync state from URL tab param if initialTab changes
+  // Sync state from URL tab param or role change
   useEffect(() => {
-    if (initialTab) {
-      setActiveModuleState(sanitizeModule(initialTab));
-    }
-  }, [initialTab]);
+    setActiveModuleState((prev) => sanitizeModule(initialTab || prev));
+  }, [initialTab, isStaffManager]);
 
   const setActiveModule = (mod: AdminModuleId) => {
     setActiveModuleState(mod);
@@ -198,7 +213,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
       onAddNotification={handleAddNotification}
       onExitAdmin={() => logout()}
     >
-      {activeModule === 'overview' && (
+      {!isStaffManager && activeModule === 'overview' && (
         <AdminOverviewModule
           staffList={staffList}
           onSelectModule={setActiveModule}
@@ -208,31 +223,35 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
         />
       )}
 
-      {activeModule === 'catalog' && <AdminCatalogModule />}
+      {!isStaffManager && activeModule === 'catalog' && <AdminCatalogModule />}
 
-      {activeModule === 'services' && <AdminServicesModule />}
+      {!isStaffManager && activeModule === 'services' && <AdminServicesModule />}
 
       {activeModule === 'file-edits' && <AdminFileEditsModule />}
 
-      {activeModule === 'portfolio' && <AdminPortfolioModule />}
+      {!isStaffManager && activeModule === 'portfolio' && <AdminPortfolioModule />}
 
       {activeModule === 'approvals' && <AdminApprovalsModule />}
 
       {activeModule === 'custom-requests' && (
         <AdminCustomRequestsModule
           staffList={staffList}
-          onOpenMasterOrder={(orderId) => {
-            setHighlightedOrderId(orderId);
-            setActiveModule('orders');
-          }}
+          onOpenMasterOrder={
+            isStaffManager
+              ? undefined
+              : (orderId) => {
+                  setHighlightedOrderId(orderId);
+                  setActiveModule('orders');
+                }
+          }
         />
       )}
 
-      {activeModule === 'custom-options' && <AdminCustomOptionsModule />}
+      {!isStaffManager && activeModule === 'custom-options' && <AdminCustomOptionsModule />}
 
       {activeModule === 'contact-inquiries' && <AdminContactModule />}
 
-      {activeModule === 'orders' && (
+      {!isStaffManager && activeModule === 'orders' && (
         <AdminOrdersModule
           staffList={staffList}
           highlightedOrderId={highlightedOrderId}
@@ -243,14 +262,18 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
       {activeModule === 'deadlines' && (
         <AdminDeadlinesModule
           staffList={staffList}
-          onOpenMasterOrder={(orderId) => {
-            setHighlightedOrderId(orderId);
-            setActiveModule('orders');
-          }}
+          onOpenMasterOrder={
+            isStaffManager
+              ? undefined
+              : (orderId) => {
+                  setHighlightedOrderId(orderId);
+                  setActiveModule('orders');
+                }
+          }
         />
       )}
 
-      {activeModule === 'staff' && (
+      {!isStaffManager && activeModule === 'staff' && (
         <AdminStaffModule
           staffList={staffList}
           onUpdateStaffLimit={handleUpdateStaffLimit}
@@ -264,13 +287,15 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
         />
       )}
 
-      {activeModule === 'payments' && <AdminPaymentsModule />}
+      {!isStaffManager && activeModule === 'payments' && <AdminPaymentsModule />}
 
-      {activeModule === 'credits' && <AdminCreditsModule />}
+      {!isStaffManager && activeModule === 'credits' && <AdminCreditsModule />}
 
-      {activeModule === 'clients' && <AdminClientsModule />}
+      {!isStaffManager && activeModule === 'clients' && <AdminClientsModule />}
 
-      {activeModule === 'settings' && <AdminSettingsModule />}
+      {!isStaffManager && activeModule === 'settings' && <AdminSettingsModule />}
+
+      {!isStaffManager && activeModule === 'staff-managers' && <AdminStaffManagersModule />}
     </AdminLayout>
     <AuthModal />
     </>

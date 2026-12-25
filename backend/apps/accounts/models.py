@@ -5,9 +5,10 @@ class User(AbstractUser):
     class Role(models.TextChoices):
         CLIENT = "client", "Client"
         STAFF = "staff", "CAD Designer"
+        STAFF_MANAGER = "staff_manager", "Staff Manager"
         ADMIN = "admin", "Super Admin"
 
-    role = models.CharField(max_length=10, choices=Role.choices, default=Role.CLIENT)
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.CLIENT)
     phone_number = models.CharField(max_length=20, blank=True)
     profile_photo = models.ImageField(upload_to="profiles/", blank=True, null=True)
     is_active_staff = models.BooleanField(default=True)

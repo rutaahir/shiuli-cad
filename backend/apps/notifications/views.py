@@ -5,7 +5,7 @@ from rest_framework.pagination import PageNumberPagination
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
 from apps.accounts.models import User
-from apps.core.permissions import IsAdmin
+from apps.core.permissions import IsAdmin, IsAdminOrStaffManager
 from .models import Notification, ContactMessage
 from .serializers import NotificationSerializer, ContactMessageSerializer
 
@@ -49,7 +49,7 @@ class ContactMessageViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['create']:
             return [permissions.AllowAny()]
-        return [IsAdmin()]
+        return [IsAdminOrStaffManager()]
 
     def create(self, request, *args, **kwargs):
         # 1. Honeypot check (Spam Protection)
@@ -152,7 +152,7 @@ class ContactMessageViewSet(viewsets.ModelViewSet):
         }, status=status.HTTP_201_CREATED)
 
 
-    @action(detail=True, methods=['post', 'patch'], permission_classes=[IsAdmin], url_path='read')
+    @action(detail=True, methods=['post', 'patch'], permission_classes=[IsAdminOrStaffManager], url_path='read')
     def mark_read(self, request, pk=None):
         contact_msg = self.get_object()
         is_read_val = request.data.get('is_read', True)

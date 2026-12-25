@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { appStore } from '../../services/store';
+import { useAuth } from '../../context/AuthContext';
 import { StaffAvatar } from '../common/StaffAvatar';
 import { AdminDesignerApplicationsSection } from './AdminDesignerApplicationsSection';
 
@@ -43,6 +44,8 @@ const formatApprovalPrice = (val: number | string | null | undefined): string =>
 };
 
 export const AdminApprovalsModule: React.FC = () => {
+  const { user } = useAuth();
+  const isStaffManager = Boolean(user?.role === 'staff_manager' && !user?.is_superuser);
   const [approvals, setApprovals] = useState<DesignApproval[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [activeFilter, setActiveFilter] = useState<'pending' | 'revision' | 'approved' | 'rejected' | 'all'>('pending');
@@ -85,11 +88,13 @@ export const AdminApprovalsModule: React.FC = () => {
   };
 
   useEffect(() => {
-    api.getDesignerApplications('pending').then((apps) => {
-      setPendingAppsCount(apps.length);
-    }).catch(() => {});
+    if (!isStaffManager) {
+      api.getDesignerApplications('pending').then((apps) => {
+        setPendingAppsCount(apps.length);
+      }).catch(() => {});
+    }
     fetchReviews();
-  }, [approvalCategory]);
+  }, [approvalCategory, isStaffManager]);
 
   useEffect(() => {
     if (inspectingItem) {
@@ -428,6 +433,7 @@ export const AdminApprovalsModule: React.FC = () => {
           )}
         </button>
 
+        {!isStaffManager && (
         <button
           onClick={() => setApprovalCategory('applications')}
           className={`pb-3 px-2 text-sm font-bold flex items-center gap-2 border-b-2 transition-all cursor-pointer ${
@@ -444,6 +450,7 @@ export const AdminApprovalsModule: React.FC = () => {
             </span>
           )}
         </button>
+        )}
 
         <button
           onClick={() => setApprovalCategory('reviews')}
@@ -748,9 +755,11 @@ export const AdminApprovalsModule: React.FC = () => {
                         <span className="font-bold flex items-center gap-1 text-[#17345C]">
                           <FileCode className="w-3 h-3 text-[#C9A227]" /> Attached CAD Deliverables:
                         </span>
+                        {!isStaffManager && (
                         <span className="font-bold text-xs text-[#17243B]">
                           Value: ${formatApprovalPrice(item.suggestedPrice)}
                         </span>
+                        )}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {(item as any).deliverables.map((del: any) => (
@@ -786,9 +795,11 @@ export const AdminApprovalsModule: React.FC = () => {
                           {f}
                         </span>
                       ))}
+                      {!isStaffManager && (
                       <span className="ml-auto font-bold text-xs text-[#17243B]">
                         Value: ${formatApprovalPrice(item.suggestedPrice)}
                       </span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1092,6 +1103,7 @@ export const AdminApprovalsModule: React.FC = () => {
                       <span>🔍 High-Resolution CAD Master Render Inspection</span>
                     )}
                   </div>
+                  {!isStaffManager && (
                   <button
                     type="button"
                     onClick={handleOpenWaSelector}
@@ -1101,6 +1113,7 @@ export const AdminApprovalsModule: React.FC = () => {
                     <MessageCircle className="w-3.5 h-3.5" />
                     <span>Share on WhatsApp{rawPhone ? ` (${(inspectingItem as any).clientPhone})` : ''}</span>
                   </button>
+                  )}
                 </div>
 
                 {renderUrls.length > 1 && (
@@ -1290,9 +1303,11 @@ export const AdminApprovalsModule: React.FC = () => {
               <span className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-slate-300">
                 Stone: <strong className="text-amber-300">{inspectingItem.specs?.diamondCount || 'As Specified'}</strong>
               </span>
+              {!isStaffManager && (
               <span className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-slate-300">
                 Value: <strong className="text-white">${formatApprovalPrice(inspectingItem.suggestedPrice)}</strong>
               </span>
+              )}
               <div className="flex items-center gap-1">
                 {inspectingItem.fileFormats?.map((f) => (
                   <span key={f} className="px-2 py-0.5 rounded bg-[#C9A227]/20 text-[#F5E7A3] border border-[#C9A227]/40 text-[10px]">

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { ModificationTypeData } from '../../types';
 import { 
   Wrench, 
@@ -117,6 +118,8 @@ export interface FileEditRequestItem {
 }
 
 export const AdminFileEditsModule: React.FC = () => {
+  const { user } = useAuth();
+  const isStaffManager = Boolean(user?.role === 'staff_manager' && !user?.is_superuser);
   const [activeTab, setActiveTab] = useState<'requests' | 'mod_types'>('requests');
   
   // Data States
@@ -635,7 +638,7 @@ export const AdminFileEditsModule: React.FC = () => {
             <RefreshCw className={`w-4 h-4 ${loadingRequests || loadingModTypes ? 'animate-spin text-[#D4AF37]' : ''}`} />
           </button>
 
-          {activeTab === 'mod_types' && (
+          {!isStaffManager && activeTab === 'mod_types' && (
             <button
               onClick={() => handleOpenEditMod()}
               className="px-4 py-2.5 bg-[#0B1330] hover:bg-[#121F4D] text-[#F5E7A3] font-bold text-xs rounded-xl flex items-center gap-2 transition-all shadow-md"
@@ -665,6 +668,7 @@ export const AdminFileEditsModule: React.FC = () => {
           </span>
         </button>
 
+        {!isStaffManager && (
         <button
           onClick={() => setActiveTab('mod_types')}
           className={`px-5 py-2.5 text-xs font-bold rounded-xl flex items-center gap-2 transition-all ${
@@ -674,13 +678,14 @@ export const AdminFileEditsModule: React.FC = () => {
           }`}
         >
           <Sliders className="w-4 h-4 text-[#D4AF37]" />
-          Modification Options & Pricing Rules
+          Modification Options &amp; Pricing Rules
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
             activeTab === 'mod_types' ? 'bg-[#D4AF37]/20 text-[#F5E7A3]' : 'bg-slate-200 text-slate-700'
           }`}>
             {modTypes.length}
           </span>
         </button>
+        )}
       </div>
 
       {/* System Messages */}
@@ -713,7 +718,7 @@ export const AdminFileEditsModule: React.FC = () => {
               <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search by client name, email, ID, format..."
+                placeholder={isStaffManager ? 'Search by client name, ID, format...' : 'Search by client name, email, ID, format...'}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-[#0B1330]"
@@ -755,13 +760,13 @@ export const AdminFileEditsModule: React.FC = () => {
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase text-[10px]">
                     <tr>
                       <th className="px-5 py-3.5">Req ID</th>
-                      <th className="px-5 py-3.5">Client Contact</th>
+                      <th className="px-5 py-3.5">{isStaffManager ? 'Client Name' : 'Client Contact'}</th>
                       <th className="px-5 py-3.5">3D File & Storage</th>
                       <th className="px-5 py-3.5">Modifications</th>
                       <th className="px-5 py-3.5">Target Specs</th>
                       <th className="px-5 py-3.5">Intent</th>
                       <th className="px-5 py-3.5">Status</th>
-                      <th className="px-5 py-3.5">Quote / Price</th>
+                      {!isStaffManager && <th className="px-5 py-3.5">Quote / Price</th>}
                       <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
@@ -775,13 +780,17 @@ export const AdminFileEditsModule: React.FC = () => {
                           <div className="font-bold text-slate-900 text-xs">
                             {req.contact_name || req.client_name || 'Client'}
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate max-w-[180px]">
-                            {req.contact_email || req.client_email}
-                          </div>
-                          {req.contact_phone && (
-                            <div className="text-[10px] text-slate-400 font-mono">
-                              {req.contact_phone}
-                            </div>
+                          {!isStaffManager && (
+                            <>
+                              <div className="text-[11px] text-slate-500 truncate max-w-[180px]">
+                                {req.contact_email || req.client_email}
+                              </div>
+                              {req.contact_phone && (
+                                <div className="text-[10px] text-slate-400 font-mono">
+                                  {req.contact_phone}
+                                </div>
+                              )}
+                            </>
                           )}
                         </td>
                         <td className="px-5 py-4">
@@ -849,6 +858,7 @@ export const AdminFileEditsModule: React.FC = () => {
                             {getAdminStatusLabel(req, 'file_edit')}
                           </span>
                         </td>
+                        {!isStaffManager && (
                         <td className="px-5 py-4 font-bold text-slate-900">
                           {req.agreed_price ? (
                             <div className="space-y-0.5">
@@ -868,6 +878,7 @@ export const AdminFileEditsModule: React.FC = () => {
                             <span className="text-slate-400 font-normal">Pending</span>
                           )}
                         </td>
+                        )}
                         <td className="px-5 py-4 text-right">
                           <button
                             onClick={() => handleOpenRequestDetail(req)}
@@ -982,10 +993,14 @@ export const AdminFileEditsModule: React.FC = () => {
             {/* Request Summary Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs">
               <div>
-                <span className="text-slate-400 uppercase font-bold text-[10px] block">Client Contact</span>
+                <span className="text-slate-400 uppercase font-bold text-[10px] block">{isStaffManager ? 'Client Name' : 'Client Contact'}</span>
                 <p className="font-bold text-slate-900 mt-1">{selectedReq.contact_name || selectedReq.client_name}</p>
-                <p className="text-slate-600">{selectedReq.contact_email || selectedReq.client_email}</p>
-                {selectedReq.contact_phone && <p className="text-slate-500 font-mono mt-0.5">{selectedReq.contact_phone}</p>}
+                {!isStaffManager && (
+                  <>
+                    <p className="text-slate-600">{selectedReq.contact_email || selectedReq.client_email}</p>
+                    {selectedReq.contact_phone && <p className="text-slate-500 font-mono mt-0.5">{selectedReq.contact_phone}</p>}
+                  </>
+                )}
               </div>
 
               <div>
@@ -1106,7 +1121,8 @@ export const AdminFileEditsModule: React.FC = () => {
               </div>
             )}
 
-            {/* LIVE NEGOTIATION THREAD LOG */}
+            {/* LIVE NEGOTIATION THREAD LOG (Admin Only) */}
+            {!isStaffManager && (
             <div className="space-y-3 border-t border-slate-100 pt-4">
               <div className="flex items-center justify-between">
                 <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-2">
@@ -1222,14 +1238,50 @@ export const AdminFileEditsModule: React.FC = () => {
                 </div>
               </form>
             </div>
+            )}
 
             {/* SUPERADMIN DECISION & QUOTATION ACTIONS */}
             <div className="space-y-4 border-t border-slate-200 pt-5 bg-slate-50/80 -mx-6 sm:-mx-8 -mb-6 sm:-mb-8 p-6 sm:p-8 rounded-b-3xl">
+              {!isStaffManager && (
               <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#D4AF37]" /> SuperAdmin Actions: Quotation, Approval &amp; Decline
               </h4>
+              )}
 
-              {(() => {
+              {isStaffManager ? (
+                selectedReq.status === 'rejected' ? (
+                  <div className="p-4 bg-rose-50 rounded-2xl border border-rose-200 text-xs text-rose-900">
+                    <strong>Status: Declined</strong> — {selectedReq.rejection_reason || 'Specifications cannot be accommodated at this time.'}
+                  </div>
+                ) : (
+                  <div className="p-4 bg-white rounded-2xl border border-rose-200 shadow-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-rose-900 flex items-center gap-1.5">
+                        <XCircle className="w-4 h-4 text-rose-600" /> Decline / Reject Request
+                      </span>
+                      <span className="text-[10px] bg-rose-100 text-rose-800 font-mono font-bold px-2 py-0.5 rounded">
+                        Sets REJECTED
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Reason for declining (e.g. Non-manifold mesh, cannot be repaired)..."
+                      value={rejectReasonInput}
+                      onChange={(e) => setRejectReasonInput(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-rose-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleRejectOrder}
+                      disabled={actionLoading}
+                      className="w-full py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                    >
+                      {actionLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <XCircle className="w-4 h-4" />}
+                      <span>Decline Request &amp; Send Reason</span>
+                    </button>
+                  </div>
+                )
+              ) : (() => {
                 if (selectedReq.status === 'agreed') {
                   return (
                     <div className="p-5 bg-emerald-50 rounded-2xl border-2 border-emerald-300 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">

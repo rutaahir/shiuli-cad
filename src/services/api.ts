@@ -531,7 +531,7 @@ class ApiClient {
 
     const role = user?.role ? String(user.role).toLowerCase() : '';
     const isStaffOrAdmin =
-      ['admin', 'staff', 'superadmin', 'administrator'].includes(role) ||
+      ['admin', 'staff', 'staff_manager', 'superadmin', 'administrator'].includes(role) ||
       Boolean(user?.is_staff) ||
       Boolean(user?.is_superuser);
 
@@ -567,6 +567,62 @@ class ApiClient {
   async deleteStaff(staffId: number | string) {
     this.ensureAdminToken();
     return await this.request<any>(`/staff/${staffId}/`, {
+      method: 'DELETE',
+    });
+  }
+
+  // Admin-Only Staff Manager Accounts CRUD
+  async getStaffManagers() {
+    this.ensureAdminToken();
+    return await this.request<any[]>('/staff/managers/');
+  }
+
+  async createStaffManager(data: {
+    username: string;
+    password: string;
+    first_name?: string;
+    last_name?: string;
+    email?: string;
+    phone_number?: string;
+    is_active?: boolean;
+  }) {
+    this.ensureAdminToken();
+    return await this.request<any>('/staff/managers/', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateStaffManager(
+    id: number | string,
+    data: Partial<{
+      username: string;
+      password: string;
+      first_name: string;
+      last_name: string;
+      email: string;
+      phone_number: string;
+      is_active: boolean;
+    }>
+  ) {
+    this.ensureAdminToken();
+    return await this.request<any>(`/staff/managers/${id}/`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async toggleStaffManagerActive(id: number | string) {
+    this.ensureAdminToken();
+    return await this.request<{ id: number; username: string; is_active: boolean; message: string }>(
+      `/staff/managers/${id}/toggle-active/`,
+      { method: 'POST' }
+    );
+  }
+
+  async deleteStaffManager(id: number | string) {
+    this.ensureAdminToken();
+    return await this.request<any>(`/staff/managers/${id}/`, {
       method: 'DELETE',
     });
   }

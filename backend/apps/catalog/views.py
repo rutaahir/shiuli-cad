@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 
-from apps.core.permissions import IsStaff, IsAdmin, IsStaffOrAdmin
+from apps.core.permissions import IsStaff, IsAdmin, IsStaffOrAdmin, IsAdminOrStaffManager, is_staff_manager_user
 from .models import Category, DesignStyle, Product, ProductFile, ProductImage
 from .serializers import (
     CategorySerializer,
@@ -108,7 +108,9 @@ class ProductViewSet(viewsets.ModelViewSet):
             return [permissions.AllowAny()]
         elif self.action in ['create', 'upload_image', 'upload_file', 'gdrive_upload_session', 'gdrive_upload_complete', 'gdrive_status', 'toggle_active', 'toggle_featured', 'push_to_portfolio', 'destroy']:
             return [IsStaffOrAdmin()]
-        elif self.action in ['pending', 'approve', 'reject', 'toggle_about_us']:
+        elif self.action in ['pending', 'approve', 'reject']:
+            return [IsAdminOrStaffManager()]
+        elif self.action in ['toggle_about_us']:
             return [IsAdmin()]
         elif self.action in ['download_file']:
             return [permissions.IsAuthenticated()]
@@ -196,8 +198,10 @@ class ProductViewSet(viewsets.ModelViewSet):
         ]:
             return queryset.filter(uploaded_by=user).order_by('-created_at')
 
-        # Public list only shows APPROVED and ACTIVE products unless admin
-        is_admin = user.is_authenticated and (getattr(user, 'role', '') == 'admin' or getattr(user, 'is_superuser', False))
+        # Public list only shows APPROVED and ACTIVE products unless admin or staff manager
+        is_admin = user.is_authenticated and (
+            getattr(user, 'role', '') == 'admin' or getattr(user, 'is_superuser', False) or is_staff_manager_user(user)
+        )
 
         if self.action == 'list':
             status_param = self.request.query_params.get('status')
@@ -542,7 +546,7 @@ class ProductViewSet(viewsets.ModelViewSet):
             except Exception:
                 pass
 
-    @action(detail=False, methods=['get'], permission_classes=[IsAdmin])
+    @action(detail=False, methods=['get'], permission_classes=[IsAdminOrStaffManager])
     def pending(self, request):
         # All products awaiting approval show up in the Design Approvals queue
         pending_products = Product.objects.filter(
@@ -555,7 +559,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         serializer = ProductListSerializer(pending_products, many=True, context={'request': request})
         return Response(serializer.data)
 
-    @action(detail=True, methods=['post'], permission_classes=[IsAdmin], url_path='approve')
+    @action(detail=True, methods=['post'], permission_classes=[IsAdminOrStaffManager], url_path='approve')
     def approve(self, request, slug=None):
         product = self.get_object()
         product.status = Product.Status.APPROVED
@@ -579,7 +583,7 @@ class ProductViewSet(viewsets.ModelViewSet):
 
         return Response({"message": f"Product '{product.title}' has been approved and published to store.", "status": product.status})
 
-    @action(detail=True, methods=['post'], permission_classes=[IsAdmin], url_path='reject')
+    @action(detail=True, methods=['post'], permission_classes=[IsAdminOrStaffManager], url_path='reject')
     def reject(self, request, slug=None):
         product = self.get_object()
         reason = request.data.get('rejection_reason', '').strip()

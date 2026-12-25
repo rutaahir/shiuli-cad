@@ -2,6 +2,7 @@ from django.db import models
 from rest_framework import serializers
 from apps.accounts.models import User, StaffProfile, DesignerApplication
 from apps.custom_orders.models import Order
+from apps.core.permissions import is_staff_manager_user
 from .models import PlatformSettings
 
 from apps.core.email_service import mask_email
@@ -179,11 +180,15 @@ class StaffListSerializer(serializers.ModelSerializer):
                 else:
                     title = f"Custom Request #{o.custom_request.id}"
 
+            request = self.context.get('request')
+            hide_client_contact = bool(request and is_staff_manager_user(getattr(request, 'user', None)))
+
             client_name = "Client"
             client_email = ""
             if o.client:
                 client_name = o.client.get_full_name() or o.client.username
-                client_email = o.client.email or ""
+                if not hide_client_contact:
+                    client_email = o.client.email or ""
 
             preview_url = None
             if o.preview_image:
@@ -245,6 +250,119 @@ class CreateStaffSerializer(serializers.ModelSerializer):
         return StaffListSerializer(instance, context=self.context).data
 
 
+class StaffManagerListSerializer(serializers.ModelSerializer):
+    profile_photo = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            'id', 'username', 'email', 'first_name', 'last_name',
+            'phone_number', 'profile_photo', 'role', 'is_active',
+            'date_joined', 'created_at'
+        ]
+
+    def get_profile_photo(self, obj):
+        if obj.profile_photo:
+            try:
+                request = self.context.get('request')
+                if request:
+                    return request.build_absolute_uri(obj.profile_photo.url)
+                return obj.profile_photo.url
+            except Exception:
+                return str(obj.profile_photo)
+        return None
+
+
+class CreateStaffManagerSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, min_length=6)
+    email = serializers.EmailField(required=False, allow_blank=True, default='')
+    is_active = serializers.BooleanField(required=False, default=True)
+
+    class Meta:
+        model = User
+        fields = [
+            'id', 'username', 'email', 'password',
+            'first_name', 'last_name', 'phone_number', 'is_active'
+        ]
+
+    def validate_username(self, value):
+        clean = (value or '').strip()
+        if not clean:
+            raise serializers.ValidationError("Login ID / username is required.")
+        if User.objects.filter(username__iexact=clean).exists():
+            raise serializers.ValidationError("A user with this login ID already exists.")
+        return clean
+
+    def validate_email(self, value):
+        clean = (value or '').strip()
+        if clean and User.objects.filter(email__iexact=clean).exists():
+            raise serializers.ValidationError("A user with this email already exists.")
+        return clean
+
+    def create(self, validated_data):
+        password = validated_data.pop('password')
+        is_active = validated_data.pop('is_active', True)
+        validated_data['role'] = User.Role.STAFF_MANAGER
+        validated_data['is_staff'] = False
+        validated_data['is_superuser'] = False
+        validated_data['is_active'] = bool(is_active)
+        validated_data['is_active_staff'] = bool(is_active)
+        user = User.objects.create_user(**validated_data)
+        user.set_password(password)
+        user.save()
+        return user
+
+    def to_representation(self, instance):
+        return StaffManagerListSerializer(instance, context=self.context).data
+
+
+class UpdateStaffManagerSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=6)
+    email = serializers.EmailField(required=False, allow_blank=True)
+
+    class Meta:
+        model = User
+        fields = [
+            'username', 'email', 'first_name', 'last_name',
+            'phone_number', 'is_active', 'password'
+        ]
+
+    def validate_username(self, value):
+        clean = (value or '').strip()
+        if not clean:
+            raise serializers.ValidationError("Login ID / username cannot be empty.")
+        qs = User.objects.filter(username__iexact=clean)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("Another user already uses this login ID.")
+        return clean
+
+    def validate_email(self, value):
+        clean = (value or '').strip()
+        if clean:
+            qs = User.objects.filter(email__iexact=clean)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError("Another user already uses this email.")
+        return clean
+
+    def update(self, instance, validated_data):
+        new_password = validated_data.pop('password', None)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        if 'is_active' in validated_data:
+            instance.is_active_staff = bool(validated_data['is_active'])
+        if new_password and new_password.strip():
+            instance.set_password(new_password.strip())
+        instance.save()
+        return instance
+
+    def to_representation(self, instance):
+        return StaffManagerListSerializer(instance, context=self.context).data
+
+
 class UpdateStaffSerializer(serializers.ModelSerializer):
     max_concurrent_jobs = serializers.IntegerField(required=False)
     specialty_tags = serializers.CharField(required=False, allow_blank=True)
@@ -278,4 +396,117 @@ class UpdateStaffSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         return StaffListSerializer(instance, context=self.context).data
+
+
+class StaffManagerListSerializer(serializers.ModelSerializer):
+    profile_photo = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            'id', 'username', 'email', 'first_name', 'last_name',
+            'phone_number', 'profile_photo', 'role', 'is_active',
+            'date_joined', 'created_at'
+        ]
+
+    def get_profile_photo(self, obj):
+        if obj.profile_photo:
+            try:
+                request = self.context.get('request')
+                if request:
+                    return request.build_absolute_uri(obj.profile_photo.url)
+                return obj.profile_photo.url
+            except Exception:
+                return str(obj.profile_photo)
+        return None
+
+
+class CreateStaffManagerSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, min_length=6)
+    email = serializers.EmailField(required=False, allow_blank=True, default='')
+    is_active = serializers.BooleanField(required=False, default=True)
+
+    class Meta:
+        model = User
+        fields = [
+            'id', 'username', 'email', 'password',
+            'first_name', 'last_name', 'phone_number', 'is_active'
+        ]
+
+    def validate_username(self, value):
+        clean = (value or '').strip()
+        if not clean:
+            raise serializers.ValidationError("Login ID / username is required.")
+        if User.objects.filter(username__iexact=clean).exists():
+            raise serializers.ValidationError("A user with this login ID already exists.")
+        return clean
+
+    def validate_email(self, value):
+        clean = (value or '').strip()
+        if clean and User.objects.filter(email__iexact=clean).exists():
+            raise serializers.ValidationError("A user with this email already exists.")
+        return clean
+
+    def create(self, validated_data):
+        password = validated_data.pop('password')
+        is_active = validated_data.pop('is_active', True)
+        validated_data['role'] = User.Role.STAFF_MANAGER
+        validated_data['is_staff'] = False
+        validated_data['is_superuser'] = False
+        validated_data['is_active'] = bool(is_active)
+        validated_data['is_active_staff'] = bool(is_active)
+        user = User.objects.create_user(**validated_data)
+        user.set_password(password)
+        user.save()
+        return user
+
+    def to_representation(self, instance):
+        return StaffManagerListSerializer(instance, context=self.context).data
+
+
+class UpdateStaffManagerSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=6)
+    email = serializers.EmailField(required=False, allow_blank=True)
+
+    class Meta:
+        model = User
+        fields = [
+            'username', 'email', 'first_name', 'last_name',
+            'phone_number', 'is_active', 'password'
+        ]
+
+    def validate_username(self, value):
+        clean = (value or '').strip()
+        if not clean:
+            raise serializers.ValidationError("Login ID / username cannot be empty.")
+        qs = User.objects.filter(username__iexact=clean)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("Another user already uses this login ID.")
+        return clean
+
+    def validate_email(self, value):
+        clean = (value or '').strip()
+        if clean:
+            qs = User.objects.filter(email__iexact=clean)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError("Another user already uses this email.")
+        return clean
+
+    def update(self, instance, validated_data):
+        new_password = validated_data.pop('password', None)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        if 'is_active' in validated_data:
+            instance.is_active_staff = bool(validated_data['is_active'])
+        if new_password and new_password.strip():
+            instance.set_password(new_password.strip())
+        instance.save()
+        return instance
+
+    def to_representation(self, instance):
+        return StaffManagerListSerializer(instance, context=self.context).data
 

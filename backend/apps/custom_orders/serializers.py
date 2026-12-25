@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from apps.accounts.serializers import UserSerializer
 from apps.catalog.serializers import ProductListSerializer, CategorySerializer
+from apps.core.permissions import is_staff_manager_user, mask_contact_text
 from apps.catalog.pricing_service import get_usd_to_inr_rate
 from apps.file_edits.models import FileEditRequest
 from .models import (
@@ -413,10 +414,59 @@ class CustomRequestSerializer(serializers.ModelSerializer):
         delta = (anchor + timedelta(days=30)) - timezone.now()
         return max(0, delta.days + (1 if delta.seconds > 0 and delta.days >= 0 else 0))
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None) if request else None
+        if is_staff_manager_user(user):
+            for f in ['contact_phone', 'contact_email', 'budget_range']:
+                if f in data:
+                    data[f] = ''
+            for f in [
+                'estimated_price_shown', 'estimated_price_shown_usd', 'estimated_price_shown_inr',
+                'agreed_price', 'agreed_price_usd', 'agreed_price_inr',
+                'reference_product_price', 'advance_payment_percentage',
+                'effective_advance_percentage', 'admin_commission_percentage',
+            ]:
+                if f in data:
+                    data[f] = None
+            data['messages'] = []
+            for tf in ['description', 'special_instructions', 'admin_call_notes']:
+                if data.get(tf):
+                    data[tf] = mask_contact_text(data[tf])
+        return data
+
     def get_client_name(self, obj):
         if obj.client:
             return obj.client.username
         return obj.contact_name or 'Guest'
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None) if request else None
+        if is_staff_manager_user(user):
+            for f in ['contact_phone', 'contact_email', 'budget_range']:
+                if f in data:
+                    data[f] = ''
+            for f in [
+                'estimated_price_shown', 'estimated_price_shown_usd', 'estimated_price_shown_inr',
+                'agreed_price', 'agreed_price_usd', 'agreed_price_inr',
+                'reference_product_price', 'advance_payment_percentage',
+                'effective_advance_percentage', 'admin_commission_percentage',
+            ]:
+                if f in data:
+                    data[f] = None
+            data['messages'] = []
+            for tf in ['description', 'special_instructions', 'admin_call_notes']:
+                if data.get(tf):
+                    data[tf] = mask_contact_text(data[tf])
+            if isinstance(data.get('order'), dict):
+                for pf in ['total_price', 'total_price_usd']:
+                    if pf in data['order']:
+                        data['order'][pf] = None
+                data['order']['payment_stages'] = []
+        return data
 
     def get_category_name(self, obj):
         return resolve_custom_request_category(obj)
@@ -901,6 +951,33 @@ class OrderCustomRequestSummarySerializer(serializers.ModelSerializer):
             return obj.client.username
         return obj.contact_name or 'Guest'
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None) if request else None
+        if is_staff_manager_user(user):
+            for f in ['contact_phone', 'contact_email', 'budget_range']:
+                if f in data:
+                    data[f] = ''
+            for f in [
+                'estimated_price_shown', 'estimated_price_shown_usd', 'estimated_price_shown_inr',
+                'agreed_price', 'agreed_price_usd', 'agreed_price_inr',
+                'reference_product_price', 'advance_payment_percentage',
+                'effective_advance_percentage', 'admin_commission_percentage',
+            ]:
+                if f in data:
+                    data[f] = None
+            data['messages'] = []
+            for tf in ['description', 'special_instructions', 'admin_call_notes']:
+                if data.get(tf):
+                    data[tf] = mask_contact_text(data[tf])
+            if isinstance(data.get('order'), dict):
+                for pf in ['total_price', 'total_price_usd']:
+                    if pf in data['order']:
+                        data['order'][pf] = None
+                data['order']['payment_stages'] = []
+        return data
+
     def get_category_name(self, obj):
         return resolve_custom_request_category(obj)
 
@@ -948,6 +1025,28 @@ class OrderCustomRequestSummarySerializer(serializers.ModelSerializer):
             return 30
         delta = (anchor + timedelta(days=30)) - timezone.now()
         return max(0, delta.days + (1 if delta.seconds > 0 and delta.days >= 0 else 0))
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None) if request else None
+        if is_staff_manager_user(user):
+            for f in ['contact_phone', 'contact_email', 'budget_range']:
+                if f in data:
+                    data[f] = ''
+            for f in [
+                'estimated_price_shown', 'estimated_price_shown_usd', 'estimated_price_shown_inr',
+                'agreed_price', 'agreed_price_usd', 'agreed_price_inr',
+                'reference_product_price', 'advance_payment_percentage',
+                'effective_advance_percentage', 'admin_commission_percentage',
+            ]:
+                if f in data:
+                    data[f] = None
+            data['messages'] = []
+            for tf in ['description', 'special_instructions', 'admin_call_notes']:
+                if data.get(tf):
+                    data[tf] = mask_contact_text(data[tf])
+        return data
 
 
 def sanitize_staff_text(text):
@@ -1462,6 +1561,39 @@ class AdminOrderSerializer(serializers.ModelSerializer):
         if stages.exists():
             return all(s.status == 'paid' for s in stages)
         return bool(obj.balance_paid or obj.status == Order.Status.COMPLETED)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None) if request else None
+        if is_staff_manager_user(user):
+            if isinstance(data.get('client'), dict):
+                data['client'] = {
+                    'id': data['client'].get('id'),
+                    'username': data['client'].get('username', ''),
+                    'first_name': data['client'].get('first_name', ''),
+                    'last_name': data['client'].get('last_name', ''),
+                    'email': '',
+                    'phone_number': '',
+                    'profile_photo': None,
+                    'role': 'client',
+                }
+            for pf in [
+                'total_price', 'total_price_usd', 'staff_payout_price', 'staff_payout_price_usd',
+                'admin_commission_percentage', 'admin_commission_amount', 'admin_commission_amount_usd',
+                'advance_amount', 'advance_amount_usd', 'paid_amount', 'paid_amount_usd',
+                'remaining_amount', 'remaining_amount_usd',
+            ]:
+                if pf in data:
+                    data[pf] = None
+            data['payment_stages'] = []
+            if data.get('admin_call_notes'):
+                data['admin_call_notes'] = mask_contact_text(data['admin_call_notes'])
+            if isinstance(data.get('file_edit_request'), dict):
+                for tf in ['description', 'admin_notes']:
+                    if data['file_edit_request'].get(tf):
+                        data['file_edit_request'][tf] = mask_contact_text(data['file_edit_request'][tf])
+        return data
 
 
 

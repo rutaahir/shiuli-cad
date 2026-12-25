@@ -92,6 +92,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
   // Editable Admin Profile State
   const { user } = useAuth();
+  const isStaffManager = Boolean(user?.role === 'staff_manager' && !user?.is_superuser);
   const [isProfileEditOpen, setIsProfileEditOpen] = useState(false);
   const [adminCustomName, setAdminCustomName] = useState(() => {
     return typeof window !== 'undefined' ? (localStorage.getItem('shiuli_admin_custom_name') || '') : '';
@@ -116,8 +117,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   }, []);
 
   const userFullName = user ? `${user.first_name || ''} ${user.last_name || ''}`.trim() : '';
-  const activeAdminName = adminCustomName || userFullName || user?.username || 'Harshil Shah';
-  const activeAdminTitle = adminTitle || 'Head CAD Engineer';
+  const activeAdminName = isStaffManager
+    ? (userFullName || user?.username || 'Staff Manager')
+    : (adminCustomName || userFullName || user?.username || 'Harshil Shah');
+  const activeAdminTitle = isStaffManager ? 'Staff Manager' : (adminTitle || 'Head CAD Engineer');
   const activeAdminAvatar = adminAvatar || user?.profile_photo || null;
 
   const adminInitials = activeAdminName
@@ -146,7 +149,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
       try {
         const [ordersRes, customReqsRes, fileEditsRes] = await Promise.allSettled([
-          api.request<any>(`/orders/?search=${encodeURIComponent(q)}`),
+          isStaffManager ? Promise.resolve([]) : api.request<any>(`/orders/?search=${encodeURIComponent(q)}`),
           api.getCustomRequests(),
           api.getFileEditRequests(),
         ]);
@@ -331,12 +334,14 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     try {
       try { await api.ensureAdminToken(); } catch {}
 
-      // 1. Payments pending verification
+      // 1. Payments pending verification (Admin only)
       let paymentsCount = 0;
-      try {
-        const logs = await api.getGatewayLogs();
-        paymentsCount = (logs || []).filter((p: any) => p.can_approve || p.raw_status === 'pending').length;
-      } catch {}
+      if (!isStaffManager) {
+        try {
+          const logs = await api.getGatewayLogs();
+          paymentsCount = (logs || []).filter((p: any) => p.can_approve || p.raw_status === 'pending').length;
+        } catch {}
+      }
 
       // 2. Custom Requests pending review or negotiation
       let customRequestsCount = 0;
@@ -352,7 +357,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       try {
         const [ordersRes, appsRes, prodsRes, reviewsRes] = await Promise.allSettled([
           api.request<any>('/orders/'),
-          api.getDesignerApplications('pending'),
+          isStaffManager ? Promise.resolve([]) : api.getDesignerApplications('pending'),
           api.request<any>('/catalog/products/pending/?page_size=500'),
           api.getTestimonials(),
         ]);
@@ -533,7 +538,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     onSelectModule(id);
   };
 
-  const navItems: { id: AdminModuleId; label: string; icon: React.ReactNode; badge?: number }[] = [
+  const allNavItems: { id: AdminModuleId; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'overview', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'catalog', label: 'Categories & Products', icon: <FolderKanban className="w-4 h-4" /> },
     { id: 'file-edits', label: 'File Modifications', icon: <Sliders className="w-4 h-4" />, badge: getBadgeNumber('file-edits') },
@@ -549,7 +554,20 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     { id: 'credits', label: 'Credits & Wallets', icon: <Wallet className="w-4 h-4" /> },
     { id: 'clients', label: 'Client Base', icon: <UserCheck className="w-4 h-4" /> },
     { id: 'settings', label: 'Studio Settings', icon: <Settings className="w-4 h-4" /> },
+    { id: 'staff-managers', label: 'Management Staff Panel', icon: <ShieldCheck className="w-4 h-4" /> },
   ];
+
+  const STAFF_MANAGER_NAV_IDS: AdminModuleId[] = [
+    'file-edits',
+    'approvals',
+    'custom-requests',
+    'contact-inquiries',
+    'deadlines',
+  ];
+
+  const navItems = isStaffManager
+    ? allNavItems.filter((item) => STAFF_MANAGER_NAV_IDS.includes(item.id))
+    : allNavItems;
 
   return (
     <div className="h-screen w-screen bg-[#FFFDF9] text-[#17243B] flex flex-col font-sans overflow-hidden admin-portal">
@@ -611,9 +629,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           </div>
           <div className="p-4 border-t border-[#E8D7B7] bg-[#FFF9F0]">
             <div
-              onClick={() => setIsProfileEditOpen(true)}
-              className="flex items-center gap-3 p-2 rounded-xl bg-white border border-[#E8D7B7] hover:border-[#B88732] hover:bg-amber-50/40 transition-all cursor-pointer group shadow-2xs"
-              title="Click to edit admin profile"
+              onClick={() => {
+                if (!isStaffManager) setIsProfileEditOpen(true);
+              }}
+              className={`flex items-center gap-3 p-2 rounded-xl bg-white border border-[#E8D7B7] transition-all shadow-2xs ${
+                isStaffManager ? '' : 'hover:border-[#B88732] hover:bg-amber-50/40 cursor-pointer group'
+              }`}
+              title={isStaffManager ? activeAdminName : 'Click to edit admin profile'}
             >
               <div className="relative flex-shrink-0">
                 {activeAdminAvatar ? (
@@ -733,9 +755,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
             {/* Admin Profile Mini Card */}
             <div
-              onClick={() => setIsProfileEditOpen(true)}
-              title={isSidebarCollapsed ? `Edit Profile (${activeAdminName})` : 'Click to edit admin profile'}
-              className={`flex items-center gap-2.5 p-2.5 rounded-xl bg-white border border-[#E8D7B7] hover:border-[#B88732] hover:bg-amber-50/40 transition-all shadow-2xs cursor-pointer group ${
+              onClick={() => {
+                if (!isStaffManager) setIsProfileEditOpen(true);
+              }}
+              title={isStaffManager ? activeAdminName : (isSidebarCollapsed ? `Edit Profile (${activeAdminName})` : 'Click to edit admin profile')}
+              className={`flex items-center gap-2.5 p-2.5 rounded-xl bg-white border border-[#E8D7B7] transition-all shadow-2xs ${
+                isStaffManager ? '' : 'hover:border-[#B88732] hover:bg-amber-50/40 cursor-pointer group'
+              } ${
                 isSidebarCollapsed ? 'justify-center' : ''
               }`}
             >
@@ -833,7 +859,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
             {/* Right Quick Actions */}
             <div className="flex items-center gap-2.5">
-              {/* Quick "+ New" Dropdown */}
+              {/* Quick "+ New" Dropdown (Admin only) */}
+              {!isStaffManager && (
               <div className="relative">
                 <button
                   onClick={() => setShowQuickNew(!showQuickNew)}
@@ -875,6 +902,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                   </div>
                 )}
               </div>
+              )}
 
               {/* Notification Bell */}
               <div className="relative">
@@ -1073,8 +1101,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 </div>
               ) : (orderResults.length > 0 || customRequestResults.length > 0 || fileEditResults.length > 0) ? (
                 <div className="space-y-3 pt-2 border-t border-[#E8D7B7]/40">
-                  {/* Orders */}
-                  {orderResults.length > 0 && (
+                  {/* Orders (Admin only) */}
+                  {!isStaffManager && orderResults.length > 0 && (
                     <div className="space-y-1">
                       <div className="px-3 py-1 font-mono text-[10px] uppercase text-[#6B7280] font-semibold flex items-center justify-between">
                         <span>Matching Master Orders</span>

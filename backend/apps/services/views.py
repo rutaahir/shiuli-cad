@@ -1,6 +1,7 @@
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from apps.core.permissions import IsAdminOrStaffManager, is_admin_or_staff_manager_user
 from .models import ServicePage, ServicePageFeature, ServicePageGalleryImage, Testimonial, FAQ
 from .serializers import (
     ServicePageSerializer,
@@ -42,11 +43,11 @@ class TestimonialViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['list', 'retrieve', 'create']:
             return [permissions.AllowAny()]
-        return [IsAdminOrReadOnly()]
+        return [IsAdminOrStaffManager()]
 
     def get_queryset(self):
         user = self.request.user
-        is_admin = bool(user and user.is_authenticated and (getattr(user, 'role', None) == 'admin' or getattr(user, 'is_superuser', False)))
+        is_admin = is_admin_or_staff_manager_user(user)
         qs = Testimonial.objects.all().order_by('display_order', '-created_at')
         if not is_admin:
             qs = qs.filter(is_approved=True)
@@ -57,7 +58,7 @@ class TestimonialViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         user = self.request.user
-        is_admin = bool(user and user.is_authenticated and (getattr(user, 'role', None) == 'admin' or getattr(user, 'is_superuser', False)))
+        is_admin = is_admin_or_staff_manager_user(user)
         if is_admin:
             serializer.save()
         else:

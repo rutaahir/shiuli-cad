@@ -16,7 +16,7 @@ from rest_framework.response import Response
 
 logger = logging.getLogger(__name__)
 
-from apps.core.permissions import IsClient, IsStaff, IsAdmin, IsStaffOrAdmin
+from apps.core.permissions import IsClient, IsStaff, IsAdmin, IsStaffOrAdmin, IsAdminOrStaffManager, is_staff_manager_user
 from apps.accounts.models import User
 from apps.catalog.pricing_service import get_usd_to_inr_rate
 from apps.staff_management.models import PlatformSettings
@@ -124,7 +124,7 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['estimate', 'upload_sketch']:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated()]
+        return super().get_permissions()
 
     def get_queryset(self):
         from .services import cleanup_expired_unpaid_custom_orders
@@ -140,8 +140,8 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
         mode = self.request.query_params.get('request_mode')
         include_expired = str(self.request.query_params.get('include_expired', '')).lower() in ['1', 'true', 'yes']
 
-        # Admin and Staff (Lead CAD Engineers) can view all active custom design requests
-        if getattr(user, 'role', None) in ['admin', 'staff'] or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
+        # Admin, Staff (Lead CAD Engineers), and Staff Manager can view all active custom design requests
+        if getattr(user, 'role', None) in ['admin', 'staff', 'staff_manager'] or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
             qs = CustomRequest.objects.all().order_by('-created_at')
             if self.action == 'list' and not include_expired:
                 qs = qs.exclude(status=CustomRequest.Status.EXPIRED)
@@ -187,6 +187,11 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
         partial = kwargs.pop('partial', False)
         instance = self.get_object()
         user = request.user
+        if is_staff_manager_user(user):
+            return Response(
+                {"error": "Staff Managers cannot edit customer details or request pricing."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         is_admin = (
             getattr(user, 'role', None) in ['admin', 'staff']
             or getattr(user, 'is_staff', False)
@@ -317,6 +322,8 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
     # STAGE 2 — ADMIN OR STAFF REVIEWS & SENDS OFFICIAL PRICE QUOTE
     @action(detail=True, methods=['post'], permission_classes=[IsStaffOrAdmin], url_path='quote')
     def send_quote(self, request, pk=None):
+        if is_staff_manager_user(request.user):
+            return Response({"error": "Staff Managers cannot issue quotations."}, status=status.HTTP_403_FORBIDDEN)
         custom_req = self.get_object()
         price = request.data.get('price')
         message_text = request.data.get('message', '')
@@ -363,6 +370,8 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
     # STAGE 3 — TWO-WAY NEGOTIATION (CLIENT OR ADMIN/STAFF COUNTER)
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='negotiate')
     def negotiate(self, request, pk=None):
+        if is_staff_manager_user(request.user):
+            return Response({"error": "Staff Managers cannot negotiate pricing with customers."}, status=status.HTTP_403_FORBIDDEN)
         custom_req = self.get_object()
         counter_price = request.data.get('price')
         message_text = request.data.get('message', '')
@@ -537,6 +546,8 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
     # STAGE 3 — ACCEPT QUOTE / OFFER (LOCKS AGREED_PRICE)
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='accept-quote')
     def accept_quote(self, request, pk=None):
+        if is_staff_manager_user(request.user):
+            return Response({"error": "Staff Managers cannot accept or finalize customer quotations."}, status=status.HTTP_403_FORBIDDEN)
         custom_req = self.get_object()
         if custom_req.status not in [CustomRequest.Status.QUOTED, CustomRequest.Status.NEGOTIATING]:
             return Response({"error": "Custom request cannot be accepted in its current state."}, status=status.HTTP_400_BAD_REQUEST)
@@ -647,6 +658,8 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
     # ADMIN CUSTOMIZE ADVANCE / FIRST-PAY PERCENTAGE (1-100%) BEFORE OR AFTER QUOTE AGREEMENT (WHILE UNPAID)
     @action(detail=True, methods=['post', 'patch'], permission_classes=[IsStaffOrAdmin], url_path='set-advance-percentage')
     def set_advance_percentage(self, request, pk=None):
+        if is_staff_manager_user(request.user):
+            return Response({"error": "Staff Managers cannot alter payment terms."}, status=status.HTTP_403_FORBIDDEN)
         from apps.payments.models import OrderPaymentStage
         from apps.payments.services import compute_payment_stage_splits
 
@@ -962,7 +975,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if getattr(user, 'role', None) == 'staff':
             return StaffOrderSerializer
-        elif getattr(user, 'role', None) == 'admin' or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
+        elif getattr(user, 'role', None) in ['admin', 'staff_manager'] or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
             return AdminOrderSerializer
         return ClientOrderSerializer
 
@@ -991,14 +1004,15 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Order.objects.none()
 
         role = getattr(user, 'role', None)
-        is_admin_user = (role == 'admin' or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False))
+        is_admin_user = (role in ['admin', 'staff_manager'] or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False))
 
         if role == 'staff':
             # Staff only sees non-deleted orders assigned to them
             return queryset.filter(assigned_staff=user, is_deleted=False).order_by('-created_at')
         elif is_admin_user:
+            is_manager_only = is_staff_manager_user(user)
             # If admin is accessing a detail URL (retrieve / destroy), allow so soft-deleted order can be inspected/managed
-            if getattr(self, 'detail', False) or self.action in ['retrieve', 'destroy']:
+            if (getattr(self, 'detail', False) or self.action in ['retrieve', 'destroy']) and not is_manager_only:
                 return queryset.order_by('-created_at')
 
             search_val = (
@@ -1043,6 +1057,16 @@ class OrderViewSet(viewsets.ModelViewSet):
                         ).order_by('-created_at')
                 else:
                     # General search across client name, email, product, or description (excludes deleted orders)
+                    if is_manager_only:
+                        return queryset.filter(
+                            Q(client__username__icontains=search_val) |
+                            Q(client__first_name__icontains=search_val) |
+                            Q(client__last_name__icontains=search_val) |
+                            Q(custom_request__contact_name__icontains=search_val) |
+                            Q(custom_request__description__icontains=search_val) |
+                            Q(product__title__icontains=search_val),
+                            is_deleted=False
+                        ).order_by('-created_at')
                     return queryset.filter(
                         Q(client__email__icontains=search_val) |
                         Q(client__username__icontains=search_val) |
@@ -1483,7 +1507,7 @@ class OrderViewSet(viewsets.ModelViewSet):
                 except Exception:
                     user = None
 
-        is_admin = user and (getattr(user, 'role', None) == 'admin' or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False))
+        is_admin = user and (getattr(user, 'role', None) in ['admin', 'staff_manager'] or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False))
         if getattr(order, 'is_deleted', False) and not is_admin:
             return Response({"error": "Order not found."}, status=status.HTTP_404_NOT_FOUND)
         is_assigned = user and (order.assigned_staff == user)
@@ -1880,7 +1904,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         return bool(order.balance_paid)
 
     # STAGE 10 — ADMIN QUALITY APPROVAL
-    @action(detail=True, methods=['post'], permission_classes=[IsAdmin], url_path='admin-review')
+    @action(detail=True, methods=['post'], permission_classes=[IsAdminOrStaffManager], url_path='admin-review')
     def admin_review(self, request, pk=None):
         order = self.get_object()
         if getattr(order, 'is_deleted', False):
@@ -2796,9 +2820,47 @@ class OrderViewSet(viewsets.ModelViewSet):
         return Response(AdminOrderSerializer(order, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
     # ADMIN EDIT ALL ORDER DETAILS
-    @action(detail=True, methods=['patch', 'put', 'post'], permission_classes=[IsAdmin], url_path='admin-update')
+    @action(detail=True, methods=['patch', 'put', 'post'], permission_classes=[IsAdminOrStaffManager], url_path='admin-update')
     def admin_update(self, request, pk=None):
+        if is_staff_manager_user(request.user):
+            return self._perform_staff_manager_deadline_update(request, pk)
         return self._perform_admin_order_update(request, pk)
+
+    def _perform_staff_manager_deadline_update(self, request, order_id):
+        order = self.get_object()
+        if getattr(order, 'is_deleted', False):
+            return Response({"error": "Cannot edit a deleted order."}, status=status.HTTP_404_NOT_FOUND)
+        data = request.data
+        allowed_keys = {'due_at', 'deadline_hours'}
+        extra_keys = set(data.keys()) - allowed_keys if hasattr(data, 'keys') else set()
+        if extra_keys:
+            return Response(
+                {"error": "Staff Managers can only update order deadlines (due_at / deadline_hours)."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if 'due_at' in data and data['due_at']:
+            from django.utils.dateparse import parse_datetime, parse_date
+            from datetime import datetime, time
+            raw_due = data['due_at']
+            parsed = parse_datetime(str(raw_due))
+            if not parsed:
+                p_date = parse_date(str(raw_due))
+                if p_date:
+                    parsed = datetime.combine(p_date, time(23, 59, 59))
+            if not parsed:
+                return Response({"error": "Invalid due_at format."}, status=status.HTTP_400_BAD_REQUEST)
+            if timezone.is_naive(parsed):
+                parsed = timezone.make_aware(parsed)
+            order.due_at = parsed
+            order.deadline_hours = max(1, int((order.due_at - timezone.now()).total_seconds() / 3600))
+            order.save(update_fields=['due_at', 'deadline_hours'])
+        elif 'deadline_hours' in data and data['deadline_hours'] is not None:
+            order.deadline_hours = max(1, int(data['deadline_hours']))
+            order.due_at = timezone.now() + timedelta(hours=order.deadline_hours)
+            order.save(update_fields=['due_at', 'deadline_hours'])
+        else:
+            return Response({"error": "due_at or deadline_hours is required."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(AdminOrderSerializer(order, context={'request': request}).data)
 
     def update(self, request, *args, **kwargs):
         if getattr(request.user, 'role', '') == 'admin' or getattr(request.user, 'is_superuser', False):
