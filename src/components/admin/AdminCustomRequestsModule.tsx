@@ -967,7 +967,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                         >
                           {statusInfo.label}
                         </span>
-                        {!isStaffManager && req.order?.id && (
+                        {req.order?.id && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -991,18 +991,16 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                       <span className="truncate max-w-[130px] text-[#6B7280]">
                         {req.category_name || (req.ring_size ? `Ring (${req.ring_size})` : 'Bespoke CAD')}
                       </span>
-                      {!isStaffManager && (
-                        <span className="font-bold text-[#17243B]">
-                          {req.submission_intent === 'place_order' ? (
-                            <span className="text-[#C9A227]">Direct Order</span>
-                          ) : (
-                            `Est: $${req.estimated_price_shown ? formatUSD(req.estimated_price_shown) : '--'}`
-                          )}
-                        </span>
-                      )}
+                      <span className="font-bold text-[#17243B]">
+                        {req.submission_intent === 'place_order' ? (
+                          <span className="text-[#C9A227]">Direct Order</span>
+                        ) : (
+                          `Est: $${req.estimated_price_shown ? formatUSD(req.estimated_price_shown) : '--'}`
+                        )}
+                      </span>
                     </div>
 
-                    {!isStaffManager && hasCounterOffer && (
+                    {hasCounterOffer && (
                       <span className="mt-1.5 px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-bold text-[9px] flex items-center gap-1 w-fit">
                         <MessageSquare className="w-2.5 h-2.5" /> Counter Offer Received
                       </span>
@@ -1143,7 +1141,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                     >
                       {getStatusBadge(activeReq).label}
                     </span>
-                    {!isStaffManager && activeReq.order?.id && (
+                    {activeReq.order?.id && (
                       <button
                         type="button"
                         onClick={() => onOpenMasterOrder?.(activeReq.order!.id)}
@@ -1791,8 +1789,8 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                 </div>
               </div>
 
-              {/* 6. NEGOTIATION LOG (Hidden for Staff Manager) */}
-              {!isStaffManager && activeReq.messages && activeReq.messages.length > 0 && (
+              {/* 6. NEGOTIATION LOG */}
+              {activeReq.messages && activeReq.messages.length > 0 && (
                 <div className="bg-slate-50 border border-[#E8D7B7] p-3 rounded-xl space-y-2">
                   <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#17243B] uppercase tracking-wider border-b border-[#E8D7B7] pb-1">
                     <MessageSquare className="w-3.5 h-3.5 text-[#C9A227]" />
@@ -1840,8 +1838,8 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                 </div>
               )}
 
-              {/* 4. COMPACT ACTION DOCK (Send Quote or Accept Offer — Admin Only) */}
-              {!isStaffManager && (() => {
+              {/* 4. COMPACT ACTION DOCK (Send Quote or Accept Offer) */}
+              {(() => {
                 if (activeReq.status === 'agreed' || activeReq.status === 'in_progress') {
                   const effAdv = Number(activeReq.effective_advance_percentage ?? activeReq.advance_payment_percentage ?? defaultAdvancePct);
                   const orderObj = activeReq.order;
@@ -1882,7 +1880,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                         </div>
                       </div>
 
-                      {!orderPaid && (
+                      {!isStaffManager && !orderPaid && (
                         <div className="p-2.5 rounded-xl bg-slate-50 border border-[#E8D7B7] flex flex-wrap items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-[#17243B]">First / Advance Pay %:</span>
@@ -2063,6 +2061,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                           )}
                         </button>
 
+                        {!isStaffManager && (
                         <button
                           type="button"
                           onClick={handleSendQuoteWhatsApp}
@@ -2072,6 +2071,7 @@ export const AdminCustomRequestsModule: React.FC<AdminCustomRequestsModuleProps>
                           <MessageCircle className="w-3.5 h-3.5" />
                           <span>WhatsApp Quote</span>
                         </button>
+                        )}
                       </div>
 
                       {previewUsd > 0 && (

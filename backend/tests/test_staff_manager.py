@@ -184,17 +184,13 @@ class StaffManagerRoleTests(TestCase):
         mgr_api = APIClient()
         mgr_api.force_authenticate(user=mgr)
 
-        # 1. Custom Requests: sees name & brief, NO email/phone/price/quotes, and cannot quote/negotiate/delete
+        # 1. Custom Requests: sees name, brief, & negotiation/quotes, NO email/phone/WhatsApp/cash/delete
         cr_list = mgr_api.get("/api/custom-requests/")
         self.assertEqual(cr_list.status_code, 200)
         item = cr_list.data[0]
         self.assertEqual(item["contact_name"], "Priya Sharma")
         self.assertEqual(item["contact_phone"], "")
         self.assertEqual(item["contact_email"], "")
-        self.assertEqual(item["budget_range"], "")
-        self.assertIsNone(item["agreed_price"])
-        self.assertIsNone(item["estimated_price_shown"])
-        self.assertEqual(item["messages"], [])
         self.assertNotIn("9876543210", item["description"])
         self.assertNotIn("priya.secret@example.com", item["description"])
 
@@ -204,15 +200,11 @@ class StaffManagerRoleTests(TestCase):
         )
         self.assertEqual(
             mgr_api.post(f"/api/custom-requests/{self.custom_req.id}/quote/", {"price": 500}, format="json").status_code,
-            403,
+            200,
         )
         self.assertEqual(
             mgr_api.post(f"/api/custom-requests/{self.custom_req.id}/negotiate/", {"price": 450}, format="json").status_code,
-            403,
-        )
-        self.assertEqual(
-            mgr_api.post(f"/api/custom-requests/{self.custom_req.id}/accept-quote/", {}, format="json").status_code,
-            403,
+            200,
         )
         self.assertEqual(
             mgr_api.post(f"/api/custom-requests/{self.custom_req.id}/record-cash-payment/", {"amount": 100}, format="json").status_code,
@@ -256,7 +248,7 @@ class StaffManagerRoleTests(TestCase):
             403,
         )
 
-        # 3. Design Approvals & Work Deadlines & SLA
+        # 3. Design Approvals, Master Orders & Work Deadlines & SLA
         ord_res = mgr_api.get("/api/orders/")
         self.assertEqual(ord_res.status_code, 200)
         ord_list = ord_res.data["results"] if isinstance(ord_res.data, dict) else ord_res.data
@@ -264,8 +256,12 @@ class StaffManagerRoleTests(TestCase):
         self.assertEqual(ord_item["client"]["first_name"], "Priya")
         self.assertEqual(ord_item["client"]["email"], "")
         self.assertEqual(ord_item["client"]["phone_number"], "")
-        self.assertIsNone(ord_item["total_price"])
-        self.assertEqual(ord_item["payment_stages"], [])
+        self.assertIsNotNone(ord_item["total_price"])
+        self.assertIsNone(ord_item["staff_payout_price"])
+        self.assertIsNone(ord_item["staff_payout_price_usd"])
+        self.assertIsNone(ord_item["admin_commission_percentage"])
+        self.assertIsNone(ord_item["admin_commission_amount"])
+        self.assertIsNone(ord_item["admin_commission_amount_usd"])
 
         # Can approve/reject QC & update deadline, CANNOT change price/client or share on WhatsApp
         self.assertEqual(

@@ -252,14 +252,58 @@ class CreateStaffSerializer(serializers.ModelSerializer):
 
 class StaffManagerListSerializer(serializers.ModelSerializer):
     profile_photo = serializers.SerializerMethodField()
+    active_orders_count = serializers.SerializerMethodField()
+    completed_orders_count = serializers.SerializerMethodField()
+    assigned_orders = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = [
             'id', 'username', 'email', 'first_name', 'last_name',
             'phone_number', 'profile_photo', 'role', 'is_active',
-            'date_joined', 'created_at'
+            'date_joined', 'created_at',
+            'active_orders_count', 'completed_orders_count', 'assigned_orders',
         ]
+
+    def get_active_orders_count(self, obj):
+        from apps.custom_orders.models import Order
+        return Order.objects.filter(
+            assigned_staff=obj,
+            is_deleted=False,
+        ).exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED]).count()
+
+    def get_completed_orders_count(self, obj):
+        from apps.custom_orders.models import Order
+        return Order.objects.filter(
+            assigned_staff=obj,
+            is_deleted=False,
+            status__in=[Order.Status.COMPLETED, Order.Status.PREVIEW_READY, Order.Status.PENDING_FINAL_PAYMENT],
+        ).count()
+
+    def get_assigned_orders(self, obj):
+        from apps.custom_orders.models import Order
+        orders = (
+            Order.objects.filter(assigned_staff=obj, is_deleted=False)
+            .select_related('custom_request', 'file_edit_request')
+            .order_by('-created_at')[:25]
+        )
+        items = []
+        for o in orders:
+            title = f"Order #{o.id}"
+            if o.is_file_edit and o.file_edit_request:
+                title = f"CAD Edit: {o.file_edit_request.original_file_name or f'Order #{o.id}'}"
+            elif o.custom_request:
+                cat = o.custom_request.category.name if o.custom_request.category else 'Custom Jewellery'
+                title = f"Bespoke {cat} (#{o.id})"
+            items.append({
+                'id': o.id,
+                'title': title,
+                'status': o.status,
+                'current_version': o.current_version,
+                'created_at': o.created_at,
+                'due_at': o.due_at,
+            })
+        return items
 
     def get_profile_photo(self, obj):
         if obj.profile_photo:
@@ -400,14 +444,58 @@ class UpdateStaffSerializer(serializers.ModelSerializer):
 
 class StaffManagerListSerializer(serializers.ModelSerializer):
     profile_photo = serializers.SerializerMethodField()
+    active_orders_count = serializers.SerializerMethodField()
+    completed_orders_count = serializers.SerializerMethodField()
+    assigned_orders = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = [
             'id', 'username', 'email', 'first_name', 'last_name',
             'phone_number', 'profile_photo', 'role', 'is_active',
-            'date_joined', 'created_at'
+            'date_joined', 'created_at',
+            'active_orders_count', 'completed_orders_count', 'assigned_orders',
         ]
+
+    def get_active_orders_count(self, obj):
+        from apps.custom_orders.models import Order
+        return Order.objects.filter(
+            assigned_staff=obj,
+            is_deleted=False,
+        ).exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED]).count()
+
+    def get_completed_orders_count(self, obj):
+        from apps.custom_orders.models import Order
+        return Order.objects.filter(
+            assigned_staff=obj,
+            is_deleted=False,
+            status__in=[Order.Status.COMPLETED, Order.Status.PREVIEW_READY, Order.Status.PENDING_FINAL_PAYMENT],
+        ).count()
+
+    def get_assigned_orders(self, obj):
+        from apps.custom_orders.models import Order
+        orders = (
+            Order.objects.filter(assigned_staff=obj, is_deleted=False)
+            .select_related('custom_request', 'file_edit_request')
+            .order_by('-created_at')[:25]
+        )
+        items = []
+        for o in orders:
+            title = f"Order #{o.id}"
+            if o.is_file_edit and o.file_edit_request:
+                title = f"CAD Edit: {o.file_edit_request.original_file_name or f'Order #{o.id}'}"
+            elif o.custom_request:
+                cat = o.custom_request.category.name if o.custom_request.category else 'Custom Jewellery'
+                title = f"Bespoke {cat} (#{o.id})"
+            items.append({
+                'id': o.id,
+                'title': title,
+                'status': o.status,
+                'current_version': o.current_version,
+                'created_at': o.created_at,
+                'due_at': o.due_at,
+            })
+        return items
 
     def get_profile_photo(self, obj):
         if obj.profile_photo:

@@ -119,6 +119,7 @@ export type AdminModuleId =
   | 'custom-options'
   | 'contact-inquiries'
   | 'orders'
+  | 'my-work'
   | 'deadlines'
   | 'staff'
   | 'payments'

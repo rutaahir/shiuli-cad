@@ -375,6 +375,9 @@ def credit_staff_for_approved_order(order, actor=None):
     """
     if not order or not order.assigned_staff:
         return None
+    if getattr(order.assigned_staff, 'role', None) == 'staff_manager':
+        # Salaried Staff Managers do not receive per-order commission payouts or wallet credits
+        return None
 
     from decimal import Decimal
     from .models import Settlement, StaffWalletTransaction

@@ -34,7 +34,11 @@ import {
   Image as ImageIcon,
   Mic,
   Square,
-  Volume2
+  Volume2,
+  Search,
+  Users,
+  ShieldCheck,
+  Briefcase
 } from 'lucide-react';
 
 export const COMMON_CATEGORIES = [
@@ -91,6 +95,245 @@ export const RING_SIZE_STANDARDS = [
   { value: 'MM', label: 'Diameter (mm)' },
 ];
 
+interface StaffAssignmentPickerProps {
+  value: string;
+  onChange: (staffId: string) => void;
+  staffList: StaffMember[];
+  staffManagers: any[];
+}
+
+const StaffAssignmentPicker: React.FC<StaffAssignmentPickerProps> = ({
+  value,
+  onChange,
+  staffList,
+  staffManagers,
+}) => {
+  const [search, setSearch] = useState('');
+  const [filterType, setFilterType] = useState<'all' | 'managers' | 'freelance'>('all');
+
+  const q = search.trim().toLowerCase();
+
+  const filteredManagers = staffManagers.filter((mgr) => {
+    if (filterType === 'freelance') return false;
+    if (!q) return true;
+    const name = `${mgr.first_name || ''} ${mgr.last_name || ''}`.trim().toLowerCase();
+    return name.includes(q) || String(mgr.username || '').toLowerCase().includes(q);
+  });
+
+  const filteredStaff = staffList.filter((stf) => {
+    if (filterType === 'managers') return false;
+    if (!q) return true;
+    return (
+      String(stf.name || '').toLowerCase().includes(q) ||
+      String(stf.role || '').toLowerCase().includes(q)
+    );
+  });
+
+  const selectedManager = staffManagers.find((m) => String(m.id) === value);
+  const selectedStaff = staffList.find((s) => s.id.replace('STF-', '') === value);
+
+  return (
+    <div className="space-y-2.5">
+      {/* Selected Summary Banner */}
+      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white border border-[#E8D7B7] text-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          {selectedManager ? (
+            <>
+              <ShieldCheck className="w-4 h-4 text-[#17345C] shrink-0" />
+              <div className="truncate">
+                <span className="font-bold text-[#17243B]">
+                  {`${selectedManager.first_name || ''} ${selectedManager.last_name || ''}`.trim() || selectedManager.username}
+                </span>
+                <span className="ml-2 px-2 py-0.5 rounded-full bg-[#17345C] text-[#F5E7A3] text-[10px] font-mono font-bold">
+                  Salaried Staff Manager • Skips Pool
+                </span>
+              </div>
+            </>
+          ) : selectedStaff ? (
+            <>
+              <Briefcase className="w-4 h-4 text-[#B88732] shrink-0" />
+              <div className="truncate">
+                <span className="font-bold text-[#17243B]">{selectedStaff.name}</span>
+                <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-mono font-bold">
+                  Freelance ({selectedStaff.currentLoad}/{selectedStaff.maxJobLimit} active)
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <Users className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="font-semibold text-emerald-800">
+                Open Job Pool — Any eligible freelance modeller can claim
+              </span>
+            </>
+          )}
+        </div>
+
+        {value && (
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold shrink-0 cursor-pointer"
+          >
+            Send to Pool
+          </button>
+        )}
+      </div>
+
+      {/* Search + Role Filter Pills */}
+      <div className="flex flex-col sm:flex-row gap-2">
+        <div className="relative flex-1">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search staff or manager by name, username, or skill..."
+            className="w-full pl-8 pr-7 py-2 rounded-xl bg-white border border-[#E8D7B7] text-xs focus:outline-none focus:border-[#C9A227]"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-[#E8D7B7] text-[11px] shrink-0">
+          {[
+            { id: 'all', label: `All (${staffManagers.length + staffList.length})` },
+            { id: 'managers', label: `Managers (${staffManagers.length})` },
+            { id: 'freelance', label: `Freelance (${staffList.length})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilterType(tab.id as any)}
+              className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                filterType === tab.id
+                  ? 'bg-[#17345C] text-[#F5E7A3]'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Scrollable People List */}
+      <div className="max-h-48 overflow-y-auto rounded-xl border border-[#E8D7B7] bg-white divide-y divide-[#E8D7B7]/60">
+        {!q && filterType === 'all' && (
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between text-xs transition-colors cursor-pointer ${
+              !value ? 'bg-emerald-50/80' : 'hover:bg-[#FAF9F5]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <Users className="w-3.5 h-3.5" />
+              </div>
+              <div>
+                <div className="font-bold text-[#17243B]">Release to Open Job Pool</div>
+                <div className="text-[10px] text-slate-500">Visible to all eligible freelance CAD modellers</div>
+              </div>
+            </div>
+            {!value && <Check className="w-4 h-4 text-emerald-600 shrink-0" />}
+          </button>
+        )}
+
+        {filteredManagers.map((mgr) => {
+          const mgrId = String(mgr.id);
+          const mgrName = `${mgr.first_name || ''} ${mgr.last_name || ''}`.trim() || mgr.username;
+          const isSelected = value === mgrId;
+          return (
+            <button
+              key={`pick-mgr-${mgr.id}`}
+              type="button"
+              onClick={() => onChange(mgrId)}
+              className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                isSelected ? 'bg-[#FFF9EB]' : 'hover:bg-[#FAF9F5]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-7 h-7 rounded-full bg-[#17345C] text-[#F5E7A3] font-serif font-bold text-[11px] flex items-center justify-center shrink-0">
+                  {mgrName.slice(0, 2).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-bold text-[#17243B] truncate flex items-center gap-1.5">
+                    <span>{mgrName}</span>
+                    <span className="text-[10px] font-mono text-slate-400">@{mgr.username}</span>
+                  </div>
+                  <div className="text-[10px] text-[#17345C] font-mono">
+                    Salaried Staff Manager • Direct Assign (Skips Pool)
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2 py-0.5 rounded-full bg-[#17345C]/10 text-[#17345C] font-mono font-bold text-[10px]">
+                  {(mgr.active_orders_count ?? 0)} active
+                </span>
+                {isSelected && <Check className="w-4 h-4 text-[#B88732]" />}
+              </div>
+            </button>
+          );
+        })}
+
+        {filteredStaff.map((stf) => {
+          const stfId = stf.id.replace('STF-', '');
+          const isSelected = value === stfId;
+          const isFull = stf.currentLoad >= stf.maxJobLimit;
+          return (
+            <button
+              key={`pick-stf-${stf.id}`}
+              type="button"
+              onClick={() => onChange(stfId)}
+              className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                isSelected ? 'bg-[#FFF9EB]' : 'hover:bg-[#FAF9F5]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-7 h-7 rounded-full bg-amber-100 text-amber-900 font-serif font-bold text-[11px] flex items-center justify-center shrink-0">
+                  {stf.name.slice(0, 2).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-bold text-[#17243B] truncate">{stf.name}</div>
+                  <div className="text-[10px] text-slate-500 truncate">
+                    Freelance • {stf.role}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className={`px-2 py-0.5 rounded-full font-mono font-bold text-[10px] ${
+                    isFull
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                      : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  }`}
+                >
+                  {stf.currentLoad}/{stf.maxJobLimit} jobs
+                </span>
+                {isSelected && <Check className="w-4 h-4 text-[#B88732]" />}
+              </div>
+            </button>
+          );
+        })}
+
+        {filteredManagers.length === 0 && filteredStaff.length === 0 && (
+          <div className="py-6 text-center text-xs text-slate-500">
+            No matching staff or staff managers found for "{search}".
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. PLACE ORDER FOR CUSTOMER MODAL (ADMIN)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -143,6 +386,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   const [advancePaid, setAdvancePaid] = useState<boolean>(true);
   const [deadlineHours, setDeadlineHours] = useState<number>(72);
   const [assignedStaffId, setAssignedStaffId] = useState<string>('');
+  const [staffManagers, setStaffManagers] = useState<any[]>([]);
   const [adminCallNotes, setAdminCallNotes] = useState<string>('');
   const [referencePhotos, setReferencePhotos] = useState<{ file: File; previewUrl: string }[]>([]);
   const [voiceNoteFile, setVoiceNoteFile] = useState<File | null>(null);
@@ -164,6 +408,13 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         })
         .catch(() => {})
         .finally(() => setLoadingClients(false));
+
+      api
+        .getStaffManagers()
+        .then((res) => {
+          if (Array.isArray(res)) setStaffManagers(res.filter((m: any) => m.is_active !== false));
+        })
+        .catch(() => {});
 
       // Apply initial values if provided
       if (initialValues) {
@@ -1050,22 +1301,13 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
             </span>
 
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Assign Directly or Release to Pool</label>
-              <select
+              <label className="font-semibold text-slate-700 block mb-1.5">Assign Directly or Release to Pool</label>
+              <StaffAssignmentPicker
                 value={assignedStaffId}
-                onChange={(e) => setAssignedStaffId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E8D7B7] text-xs font-medium focus:outline-none focus:border-[#C9A227]"
-              >
-                <option value="">Release to Open Staff Pool (Any eligible designer can accept)</option>
-                {staffList.map((stf) => (
-                  <option key={stf.id} value={stf.id.replace('STF-', '')}>
-                    Direct Assign: {stf.name} ({stf.role}) — {stf.currentLoad}/{stf.maxJobLimit} active jobs
-                  </option>
-                ))}
-              </select>
-              <p className="text-[10px] text-slate-500 mt-1">
-                If unassigned, the job appears in the Staff Pool immediately for designers to accept on first-come basis.
-              </p>
+                onChange={setAssignedStaffId}
+                staffList={staffList}
+                staffManagers={staffManagers}
+              />
             </div>
           </div>
 
@@ -1261,6 +1503,18 @@ export const AdminEditOrderModal: React.FC<AdminEditOrderModalProps> = ({
   const [dueAt, setDueAt] = useState<string>('');
   const [status, setStatus] = useState<string>('in_design');
   const [assignedStaffId, setAssignedStaffId] = useState<string>('');
+  const [editStaffManagers, setEditStaffManagers] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (isOpen) {
+      api
+        .getStaffManagers()
+        .then((res) => {
+          if (Array.isArray(res)) setEditStaffManagers(res.filter((m: any) => m.is_active !== false));
+        })
+        .catch(() => {});
+    }
+  }, [isOpen]);
 
   const [adminCallNotes, setAdminCallNotes] = useState<string>('');
   const [adminReviewNotes, setAdminReviewNotes] = useState<string>('');
@@ -1813,19 +2067,13 @@ export const AdminEditOrderModal: React.FC<AdminEditOrderModalProps> = ({
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Assigned CAD Modeller</label>
-                <select
+                <label className="font-semibold text-slate-700 block mb-1.5">Assigned CAD Modeller / Staff Manager</label>
+                <StaffAssignmentPicker
                   value={assignedStaffId}
-                  onChange={(e) => setAssignedStaffId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E8D7B7] text-xs font-medium focus:outline-none focus:border-[#C9A227]"
-                >
-                  <option value="">Unassigned / Open Pool (Staff claims from pool)</option>
-                  {staffList.map((stf) => (
-                    <option key={stf.id} value={stf.id.replace('STF-', '')}>
-                      {stf.name} ({stf.role}) — {stf.currentLoad}/{stf.maxJobLimit} active jobs
-                    </option>
-                  ))}
-                </select>
+                  onChange={setAssignedStaffId}
+                  staffList={staffList}
+                  staffManagers={editStaffManagers}
+                />
               </div>
             </div>
           </div>

@@ -643,8 +643,13 @@ def incoming_gateway_logs(request):
         order_total_val = order_total_usd
         order_paid_val = order_paid_usd
         order_remaining_val = order_remaining_usd
-        settlement_obj = Settlement.objects.filter(order=order).first() if order else None
-        if settlement_obj:
+        is_salaried_manager = bool(order and order.assigned_staff and getattr(order.assigned_staff, 'role', None) == 'staff_manager')
+        settlement_obj = Settlement.objects.filter(order=order).first() if (order and not is_salaried_manager) else None
+        if is_salaried_manager:
+            staff_payout_val = 0.0
+            staff_payout_paid = 0.0
+            staff_payout_status = 'salaried'
+        elif settlement_obj:
             staff_payout_val = _to_usd_num(settlement_obj.amount, order)
             staff_payout_paid = _to_usd_num(settlement_obj.amount_paid or 0, order)
             staff_payout_status = settlement_obj.status

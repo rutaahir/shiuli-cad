@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { StaffMember } from '../../types';
 import { api } from '../../services/api';
 import { appStore } from '../../services/store';
+import { useAuth } from '../../context/AuthContext';
 import {
   ShoppingBag,
   Clock,
@@ -75,6 +76,8 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
   highlightedOrderId,
   onClearHighlight,
 }) => {
+  const { user } = useAuth();
+  const isStaffManager = Boolean(user?.role === 'staff_manager' && !user?.is_superuser);
   const [orders, setOrders] = useState<any[]>([]);
   const [purchases, setPurchases] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -207,7 +210,7 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
       const endpoint = q ? `/orders/?search=${encodeURIComponent(q)}` : '/orders/';
       const [ordersRes, gatewayRes] = await Promise.allSettled([
         api.request<any>(endpoint),
-        api.getGatewayLogs(),
+        isStaffManager ? Promise.resolve([]) : api.getGatewayLogs(),
       ]);
 
       const ensureArray = (r: any) => {
@@ -504,13 +507,15 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="btn-gold-luxury px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm cursor-pointer"
-          >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            <span>Place Order for Customer</span>
-          </button>
+          {!isStaffManager && (
+            <button
+              onClick={() => setIsCreateModalOpen(true)}
+              className="btn-gold-luxury px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              <span>Place Order for Customer</span>
+            </button>
+          )}
 
           <button
             onClick={() => fetchOrders()}
@@ -599,7 +604,7 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                 <th className="p-4 font-medium">Design Brief</th>
                 <th className="p-4 font-medium">Assigned Modeller</th>
                 <th className="p-4 font-medium">Progress / QC Status</th>
-                <th className="p-4 font-medium">Price &amp; Commission</th>
+                <th className="p-4 font-medium">{isStaffManager ? 'Order Price & Payment' : 'Price & Commission'}</th>
                 <th className="p-4 font-medium">Download Toggle</th>
                 <th className="p-4 font-medium text-right">Actions</th>
               </tr>
@@ -718,6 +723,7 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                             Paid: {pur.client_amount_disp}
                           </div>
                         )}
+                        {!isStaffManager && (
                         <div className="flex items-center gap-1.5 text-[10px] mt-0.5">
                           <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-bold">
                             Admin: {pur.admin_margin_amount || `${pur.admin_percent}%`}
@@ -728,6 +734,7 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                             </span>
                           )}
                         </div>
+                        )}
                         <div className="mt-1">
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 inline-flex items-center gap-1">
                             ✓ 100% Fully Paid ({pur.payment_method?.toUpperCase()})
@@ -955,6 +962,19 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                           ? formatUSD(ord.total_price_usd, true)
                           : formatUSD(ord.total_price || req?.agreed_price, false, ord.currency)}
                       </div>
+                      {!isStaffManager && (
+                      ord.assigned_staff?.role === 'staff_manager' ? (
+                        <div className="flex items-center gap-1.5 text-[10px] mt-0.5 flex-wrap">
+                          <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-bold">
+                            Admin: {ord.total_price_usd != null
+                              ? formatUSD(ord.total_price_usd, true)
+                              : formatUSD(ord.total_price || req?.agreed_price, false, ord.currency)} (100%)
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-bold">
+                            Staff: $0.00 (Salaried)
+                          </span>
+                        </div>
+                      ) : (
                       <div className="flex items-center gap-1.5 text-[10px] mt-0.5">
                         <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-bold">
                           Admin: {ord.admin_commission_amount_usd != null
@@ -967,6 +987,8 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                             : formatUSD(ord.staff_payout_price || (Number(ord.total_price || req?.agreed_price || 0) * 0.8), false, ord.currency)}
                         </span>
                       </div>
+                      )
+                      )}
                       <div className="mt-1">
                         {isFullyPaid ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 inline-flex items-center gap-1">
@@ -1040,7 +1062,7 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                           Inspect
                         </button>
 
-                        {!ord.is_deleted && (
+                        {!isStaffManager && !ord.is_deleted && (
                           <>
                             <button
                               onClick={() => setEditingOrder(ord)}
@@ -1114,7 +1136,7 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                 </h3>
               </div>
               <div className="flex items-center gap-1.5">
-                {!selectedOrderDrawer.is_deleted && (
+                {!isStaffManager && !selectedOrderDrawer.is_deleted && (
                   <>
                     <button
                       onClick={() => setEditingOrder(selectedOrderDrawer)}
@@ -1179,7 +1201,43 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
               </div>
             )}
 
-            {/* Admin Commission & Staff Pool Payout Control */}
+            {/* Order Price & Payment Summary (Staff Manager) OR Admin Commission & Staff Pool Payout Control (Admin) */}
+            {isStaffManager ? (() => {
+              const drawerPaidPct = selectedOrderDrawer.is_fully_paid || selectedOrderDrawer.balance_paid || selectedOrderDrawer.status === 'completed'
+                ? 100
+                : Number(selectedOrderDrawer.paid_percentage ?? (selectedOrderDrawer.advance_paid ? 50 : 0));
+              const isDrawerFullyPaid = drawerPaidPct >= 100;
+              return (
+                <div className="p-4 rounded-2xl bg-[#09112B] text-white border border-[#D4AF37]/40 shadow-md space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-mono font-bold uppercase text-[#F5E7A3] flex items-center gap-1.5">
+                      <DollarSign className="w-4 h-4 text-[#D4AF37]" /> Order Price &amp; Payment Status
+                    </span>
+                    <span className={`text-[10px] font-mono px-2.5 py-0.5 rounded font-bold border ${isDrawerFullyPaid ? 'bg-emerald-950 text-emerald-300 border-emerald-500/40' : drawerPaidPct > 0 ? 'bg-amber-950 text-amber-300 border-amber-500/40' : 'bg-rose-950 text-rose-300 border-rose-500/40'}`}>
+                      {isDrawerFullyPaid ? '100% Fully Paid' : drawerPaidPct > 0 ? `${drawerPaidPct}% Paid` : 'Unpaid (0%)'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="p-3 rounded-xl bg-white/5 border border-white/10">
+                      <span className="text-[10px] font-mono text-slate-400 uppercase block">Order Price</span>
+                      <span className="text-base font-mono font-bold text-white">
+                        {formatUSD(selectedOrderDrawer.total_price_usd ?? selectedOrderDrawer.total_price, !!selectedOrderDrawer.total_price_usd, selectedOrderDrawer.currency)}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white/5 border border-white/10">
+                      <span className="text-[10px] font-mono text-slate-400 uppercase block">Payment Cleared</span>
+                      <span className={`text-sm font-mono font-bold ${isDrawerFullyPaid ? 'text-emerald-300' : drawerPaidPct > 0 ? 'text-amber-300' : 'text-rose-300'}`}>
+                        {isDrawerFullyPaid
+                          ? '100% Paid'
+                          : drawerPaidPct > 0
+                            ? `${drawerPaidPct}% Paid (${formatUSD(selectedOrderDrawer.paid_amount_usd ?? selectedOrderDrawer.paid_amount ?? 0, selectedOrderDrawer.paid_amount_usd != null, selectedOrderDrawer.currency)})`
+                            : 'Not Paid (0%)'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })() : (
             <div className="p-4 rounded-2xl bg-[#09112B] text-white border border-[#D4AF37]/40 shadow-md space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono font-bold uppercase text-[#F5E7A3] flex items-center gap-1.5">
@@ -1200,6 +1258,27 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                 </div>
 
                 {/* Admin Commission Input */}
+                {selectedOrderDrawer.assigned_staff?.role === 'staff_manager' ? (
+                  <>
+                    <div className="p-3 rounded-xl bg-white/5 border border-white/10">
+                      <span className="text-[10px] font-mono text-[#F5E7A3] uppercase block font-semibold">Admin / Studio Share</span>
+                      <span className="text-sm font-mono font-bold text-[#F5E7A3] mt-1 block">
+                        100% ({formatUSD(selectedOrderDrawer.total_price_usd ?? selectedOrderDrawer.total_price, !!selectedOrderDrawer.total_price_usd, selectedOrderDrawer.currency)})
+                      </span>
+                      <span className="text-[9px] font-mono text-slate-400 mt-1 block">
+                        Salaried Staff Manager order
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white/5 border border-white/10">
+                      <span className="text-[10px] font-mono text-slate-300 uppercase block font-semibold">Staff Cut</span>
+                      <span className="text-sm font-mono font-bold text-slate-200 mt-1 block">$0.00</span>
+                      <span className="text-[9px] font-mono text-slate-400 mt-1 block">
+                        Salary-based (no commission)
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
                 <div className="p-3 rounded-xl bg-white/5 border border-white/10">
                   <span className="text-[10px] font-mono text-[#F5E7A3] uppercase block font-semibold">Admin Commission %</span>
                   <div className="flex items-center gap-1.5 mt-1">
@@ -1236,6 +1315,8 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                     Shown to staff in pool
                   </span>
                 </div>
+                  </>
+                )}
               </div>
 
               {/* Release to Pool Action if unassigned or in_design */}
@@ -1255,6 +1336,7 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             {/* Download Toggle Banner */}
             <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E8D7B7] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -1605,7 +1687,7 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
               {/* Direct Messenger Actions & Quick Tag Templates */}
               <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {(() => {
+                  {!isStaffManager && (() => {
                     const clientPhone = selectedOrderDrawer.custom_request?.phone || selectedOrderDrawer.client?.phone || '';
                     const cleanPhone = clientPhone.replace(/[^0-9]/g, '');
                     return clientPhone ? (
@@ -1651,26 +1733,30 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                   >
                     + Call Log
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const stamp = `\n[💬 WhatsApp (${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})]: `;
-                      setDrawerAdminNotes(prev => (prev ? prev.trim() + '\n' + stamp : stamp.trimStart()));
-                    }}
-                    className="text-[9px] font-mono px-2 py-0.5 rounded bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 cursor-pointer"
-                  >
-                    + WhatsApp
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const stamp = `\n[✈️ Telegram (${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})]: `;
-                      setDrawerAdminNotes(prev => (prev ? prev.trim() + '\n' + stamp : stamp.trimStart()));
-                    }}
-                    className="text-[9px] font-mono px-2 py-0.5 rounded bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 cursor-pointer"
-                  >
-                    + Telegram
-                  </button>
+                  {!isStaffManager && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const stamp = `\n[💬 WhatsApp (${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})]: `;
+                          setDrawerAdminNotes(prev => (prev ? prev.trim() + '\n' + stamp : stamp.trimStart()));
+                        }}
+                        className="text-[9px] font-mono px-2 py-0.5 rounded bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 cursor-pointer"
+                      >
+                        + WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const stamp = `\n[✈️ Telegram (${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})]: `;
+                          setDrawerAdminNotes(prev => (prev ? prev.trim() + '\n' + stamp : stamp.trimStart()));
+                        }}
+                        className="text-[9px] font-mono px-2 py-0.5 rounded bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 cursor-pointer"
+                      >
+                        + Telegram
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1929,18 +2015,22 @@ export const AdminOrdersModule: React.FC<AdminOrdersModuleProps> = ({
                     {selectedPurchaseDrawer.amount}
                   </span>
                 </div>
-                <div className="p-3 rounded-lg bg-white border border-[#E8D7B7]">
-                  <span className="text-[10px] text-slate-500 block uppercase">Studio Margin</span>
-                  <span className="font-bold text-sm font-mono text-purple-700">
-                    {selectedPurchaseDrawer.admin_margin_amount || `${selectedPurchaseDrawer.admin_percent}%`}
-                  </span>
-                </div>
-                <div className="p-3 rounded-lg bg-white border border-[#E8D7B7]">
-                  <span className="text-[10px] text-slate-500 block uppercase">Staff Share</span>
-                  <span className="font-bold text-sm font-mono text-emerald-700">
-                    {selectedPurchaseDrawer.staff_payout_amount || `${selectedPurchaseDrawer.staff_percent}%`}
-                  </span>
-                </div>
+                {!isStaffManager && (
+                  <>
+                    <div className="p-3 rounded-lg bg-white border border-[#E8D7B7]">
+                      <span className="text-[10px] text-slate-500 block uppercase">Studio Margin</span>
+                      <span className="font-bold text-sm font-mono text-purple-700">
+                        {selectedPurchaseDrawer.admin_margin_amount || `${selectedPurchaseDrawer.admin_percent}%`}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-lg bg-white border border-[#E8D7B7]">
+                      <span className="text-[10px] text-slate-500 block uppercase">Staff Share</span>
+                      <span className="font-bold text-sm font-mono text-emerald-700">
+                        {selectedPurchaseDrawer.staff_payout_amount || `${selectedPurchaseDrawer.staff_percent}%`}
+                      </span>
+                    </div>
+                  </>
+                )}
                 <div className="p-3 rounded-lg bg-white border border-[#E8D7B7]">
                   <span className="text-[10px] text-slate-500 block uppercase">Method</span>
                   <span className="font-bold text-xs uppercase text-[#17243B] block truncate">

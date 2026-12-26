@@ -49,6 +49,7 @@ export const AdminStaffManagersModule: React.FC = () => {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [deletingTarget, setDeletingTarget] = useState<StaffManagerAccount | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [worksheetManager, setWorksheetManager] = useState<StaffManagerRecord | null>(null);
 
   // Newly created credentials quick-copy banner
   const [createdCreds, setCreatedCreds] = useState<{ username: string; password: string } | null>(null);
@@ -398,6 +399,7 @@ export const AdminStaffManagersModule: React.FC = () => {
                   <th className="py-3 px-3">Manager Name</th>
                   <th className="py-3 px-3">Login ID (Username)</th>
                   <th className="py-3 px-3">Contact (Optional)</th>
+                  <th className="py-3 px-3">Assigned Worksheet</th>
                   <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-3">Created</th>
                   <th className="py-3 px-3 text-right">Actions</th>
@@ -440,6 +442,23 @@ export const AdminStaffManagersModule: React.FC = () => {
                       <td className="py-3 px-3 text-[#6B7280] font-mono text-[11px]">
                         <div>{mgr.email || '—'}</div>
                         {mgr.phone_number && <div className="text-[10px]">{mgr.phone_number}</div>}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-mono font-bold text-[10px]">
+                            {(mgr as any).active_orders_count ?? 0} Active
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono font-bold text-[10px]">
+                            {(mgr as any).completed_orders_count ?? 0} Done
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setWorksheetManager(mgr)}
+                            className="px-2 py-0.5 rounded-lg bg-[#17345C] text-[#F5E7A3] font-mono font-bold text-[10px] hover:bg-[#0B1330] cursor-pointer"
+                          >
+                            Worksheet
+                          </button>
+                        </div>
                       </td>
                       <td className="py-3 px-3">
                         {mgr.is_active ? (
@@ -700,6 +719,58 @@ export const AdminStaffManagersModule: React.FC = () => {
                 <span>Delete Permanently</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Staff Manager Worksheet Modal */}
+      {worksheetManager && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setWorksheetManager(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-[#E8D7B7] shadow-2xl max-w-2xl w-full p-6 space-y-4 max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#E8D7B7] pb-3">
+              <div>
+                <h3 className="font-serif text-lg font-bold text-[#17243B]">
+                  {(`${worksheetManager.first_name || ''} ${worksheetManager.last_name || ''}`.trim() || worksheetManager.username)} — Work Sheet
+                </h3>
+                <p className="text-xs text-[#6B7280] font-mono">
+                  Active: {(worksheetManager as any).active_orders_count ?? 0} • Completed: {(worksheetManager as any).completed_orders_count ?? 0}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWorksheetManager(null)}
+                className="px-3 py-1 rounded-lg bg-[#FAF8F5] border border-[#E8D7B7] text-xs font-bold text-[#17243B] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            {Array.isArray((worksheetManager as any).assigned_orders) && (worksheetManager as any).assigned_orders.length > 0 ? (
+              <div className="divide-y divide-[#E8D7B7]/70 border border-[#E8D7B7] rounded-xl overflow-hidden">
+                {(worksheetManager as any).assigned_orders.map((wo: any) => (
+                  <div key={wo.id} className="p-3 flex items-center justify-between gap-3 text-xs bg-white hover:bg-[#FFFDF9]">
+                    <div>
+                      <div className="font-bold text-[#17243B]">{wo.title}</div>
+                      <div className="text-[10px] font-mono text-[#6B7280]">
+                        ORD-{wo.id} • v{wo.current_version || 1} • Assigned {wo.created_at ? new Date(wo.created_at).toLocaleDateString() : ''}
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#FAF8F5] border border-[#E8D7B7] font-mono font-bold text-[10px] uppercase text-[#17345C]">
+                      {String(wo.status || '').replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[#6B7280] text-center py-8">
+                No orders have been directly assigned to this Staff Manager yet.
+              </p>
+            )}
           </div>
         </div>
       )}

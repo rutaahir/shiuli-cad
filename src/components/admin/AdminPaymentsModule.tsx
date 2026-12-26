@@ -1125,184 +1125,6 @@ export const AdminPaymentsModule: React.FC = () => {
               )}
             </div>
           )}
-
-        <div className="bg-white rounded-2xl border border-[#E8D7B7] shadow-sm overflow-hidden space-y-4">
-          <div className="p-4 border-b border-[#E8D7B7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs font-semibold text-[#17243B] flex items-center gap-2">
-              <span>Completed CAD Jobs &amp; Modeller Payout Ledger</span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#FFF9F0] border border-[#E8D7B7] text-[#17345C] font-semibold">
-                {unpaidItems.length} Pending
-              </span>
-            </div>
-
-            {selectedIds.length > 0 && (
-              <button
-                onClick={handleBulkBatchSettle}
-                className="btn-gold-luxury px-4 py-1.5 rounded-xl text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 shadow-md"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#17345C]" />
-                <span>Batch Settle {selectedIds.length} Job(s)</span>
-              </button>
-            )}
-          </div>
-
-          {loadingSettlements ? (
-            <div className="py-20 text-center flex flex-col items-center justify-center space-y-3">
-              <Loader2 className="w-8 h-8 text-[#17345C] animate-spin" />
-              <p className="text-xs font-mono text-[#6B7280]">Loading live staff settlements...</p>
-            </div>
-          ) : settlements.length === 0 ? (
-            <div className="py-16 text-center space-y-2">
-              <ShieldCheck className="w-10 h-10 text-[#9CA3AF] mx-auto" />
-              <p className="text-sm font-semibold text-[#17243B]">No Settlements Logged</p>
-              <p className="text-xs text-[#6B7280]">
-                Completed CAD orders will automatically generate modeller payout entries here.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-[#FAF8F5] border-b border-[#E8D7B7] text-[11px] font-mono uppercase text-[#6B7280]">
-                    <th className="p-3.5 w-10">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.length === unpaidItems.length && unpaidItems.length > 0}
-                        onChange={toggleSelectAll}
-                        className="rounded border-[#E8D7B7] text-[#C9A227] focus:ring-0"
-                      />
-                    </th>
-                    <th className="p-3.5 font-medium">Modeller Name</th>
-                    <th className="p-3.5 font-medium">Order Number</th>
-                    <th className="p-3.5 font-medium">Design Title</th>
-                    <th className="p-3.5 font-medium">Total Payout Due</th>
-                    <th className="p-3.5 font-medium">Settled Amount</th>
-                    <th className="p-3.5 font-medium">Payment Mode &amp; Ref</th>
-                    <th className="p-3.5 font-medium">Status</th>
-                    <th className="p-3.5 font-medium text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E8D7B7] text-xs">
-                  {settlements.map((set) => {
-                    const isFullySettled = set.status === 'settled';
-                    const isPartial = set.status === 'partial';
-                    const isSelected = selectedIds.includes(set.id);
-
-                    return (
-                      <tr key={set.id} className="hover:bg-[#FAF8F5] transition-colors">
-                        <td className="p-3.5">
-                          {!isFullySettled ? (
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={() => toggleSelectOne(set.id)}
-                              className="rounded border-[#E8D7B7] text-[#C9A227] focus:ring-0"
-                            />
-                          ) : (
-                            <span className="text-[#1F9D66] font-bold">✓</span>
-                          )}
-                        </td>
-
-                        <td className="p-3.5 font-bold text-[#17243B]">
-                          <div className="flex items-center gap-1.5">
-                            <span>{set.staffName}</span>
-                          </div>
-                          <span className="text-[10px] text-[#6B7280] font-normal block">{set.staffRole}</span>
-                        </td>
-
-                        <td className="p-3.5 font-mono text-[#17345C] font-semibold">
-                          {set.orderNumber}
-                        </td>
-
-                        <td className="p-3.5 text-[#17243B] font-medium max-w-xs truncate" title={set.designTitle}>
-                          {set.designTitle}
-                        </td>
-
-                        <td className="p-3.5 font-mono font-bold text-[#17243B]">
-                          ${set.payoutAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </td>
-
-                        <td className="p-3.5 font-mono">
-                          <span className="font-bold text-emerald-700">${(set.amountPaid || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                          {set.balanceDue !== undefined && set.balanceDue > 0 && (
-                            <span className="text-[11px] text-amber-600 block">
-                              (${set.balanceDue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} balance)
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="p-3.5 text-xs">
-                          {set.amountPaid && set.amountPaid > 0 ? (
-                            <div className="space-y-0.5">
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase bg-slate-100 text-slate-700 border border-slate-200">
-                                {set.paymentMethod === 'cash' ? (
-                                  <>💵 Cash</>
-                                ) : set.paymentMethod === 'upi' ? (
-                                  <>📱 UPI</>
-                                ) : set.paymentMethod === 'cheque' ? (
-                                  <>📄 Cheque</>
-                                ) : (
-                                  <>🏦 Bank Transfer</>
-                                )}
-                              </span>
-                              {set.transactionRef && (
-                                <span className="font-mono text-[10px] text-slate-500 block truncate max-w-[120px]" title={set.transactionRef}>
-                                  Ref: {set.transactionRef}
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400 font-mono text-[11px]">—</span>
-                          )}
-                        </td>
-
-                        <td className="p-3.5">
-                          {isFullySettled ? (
-                            <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-[11px] inline-flex items-center gap-1">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              <span>Settled {set.settledAt ? `(${set.settledAt})` : ''}</span>
-                            </span>
-                          ) : isPartial ? (
-                            <span className="px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 font-bold text-[11px] inline-flex items-center gap-1">
-                              <Clock className="w-3 h-3 text-blue-600" />
-                              <span>Partially Paid</span>
-                            </span>
-                          ) : (
-                            <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-700 font-bold text-[11px] inline-flex items-center gap-1">
-                              <Clock className="w-3 h-3 text-amber-600" />
-                              <span>Pending Payout</span>
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="p-3.5 text-right space-x-1.5 whitespace-nowrap">
-                          {!isFullySettled && (
-                            <button
-                              onClick={() => openSettleModal(set)}
-                              className="px-3 py-1.5 rounded-lg bg-[#17345C] hover:bg-[#0B1330] text-white font-bold text-xs shadow-sm transition-all inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Wallet className="w-3.5 h-3.5 text-[#F5E7A3]" />
-                              <span>{isPartial ? 'Settle Balance' : 'Settle Payout'}</span>
-                            </button>
-                          )}
-
-                          <button
-                            onClick={() => setViewSlipItem(set)}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-300 transition-all inline-flex items-center gap-1 cursor-pointer"
-                            title="View / Print Payout Slip"
-                          >
-                            <Receipt className="w-3.5 h-3.5 text-slate-600" />
-                            <span>Slip</span>
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
         </div>
       ) : (
         /* Client Payments Gateway Table with Manual Log Button */
@@ -1619,26 +1441,42 @@ export const AdminPaymentsModule: React.FC = () => {
                         </div>
 
                         {/* 3. Staff / Modeller Gets */}
-                        <div className="bg-amber-50/90 p-2.5 rounded-lg border border-amber-200 flex items-center justify-between shadow-2xs">
+                        <div className={`p-2.5 rounded-lg border flex items-center justify-between shadow-2xs ${
+                          p.assigned_staff_role === 'staff_manager' || p.staff_payout_status === 'salaried'
+                            ? 'bg-slate-50 border-slate-200'
+                            : 'bg-amber-50/90 border-amber-200'
+                        }`}>
                           <div>
                             <span className="text-[10px] text-amber-900 font-bold uppercase block font-sans flex items-center gap-1">
                               <UserCheck className="w-3 h-3 text-amber-700" />
-                              Staff ({p.assigned_staff_name || 'Modeller'})
+                              {p.assigned_staff_role === 'staff_manager' || p.staff_payout_status === 'salaried'
+                                ? `Staff Manager (${p.assigned_staff_name || 'Salaried'})`
+                                : `Staff (${p.assigned_staff_name || 'Modeller'})`}
                             </span>
                             <strong className="text-sm font-extrabold text-amber-950 font-mono">
-                              {p.staff_payout_amount || `$${(((p.order_total_val || p.amount_raw) * (p.staff_percent ? p.staff_percent / 100 : 0.80))).toFixed(2)}`}
+                              {p.assigned_staff_role === 'staff_manager' || p.staff_payout_status === 'salaried'
+                                ? '$0.00'
+                                : (p.staff_payout_amount || `$${(((p.order_total_val || p.amount_raw) * (p.staff_percent ? p.staff_percent / 100 : 0.80))).toFixed(2)}`)}
                             </strong>
                           </div>
                           <div className="flex flex-col items-end gap-1">
                             <span className="text-[9px] px-2 py-0.5 rounded-full font-bold uppercase bg-amber-100 text-amber-900 border border-amber-300 font-mono">
-                              {p.staff_percent ?? 80}% Share
+                              {p.assigned_staff_role === 'staff_manager' || p.staff_payout_status === 'salaried'
+                                ? '0% Share'
+                                : `${p.staff_percent ?? 80}% Share`}
                             </span>
                             <span className={`text-[8.5px] px-1.5 py-0.2 rounded font-extrabold uppercase font-mono ${
-                              p.staff_payout_status === 'processed' || p.staff_payout_status === 'settled'
+                              p.assigned_staff_role === 'staff_manager' || p.staff_payout_status === 'salaried'
+                                ? 'bg-slate-200 text-slate-700'
+                                : p.staff_payout_status === 'processed' || p.staff_payout_status === 'settled'
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : 'bg-amber-200 text-amber-900'
                             }`}>
-                              {p.staff_payout_status === 'processed' || p.staff_payout_status === 'settled' ? 'Settled' : 'Payout Due'}
+                              {p.assigned_staff_role === 'staff_manager' || p.staff_payout_status === 'salaried'
+                                ? 'Salaried (No Cut)'
+                                : p.staff_payout_status === 'processed' || p.staff_payout_status === 'settled'
+                                ? 'Settled'
+                                : 'Payout Due'}
                             </span>
                           </div>
                         </div>
@@ -1677,15 +1515,29 @@ export const AdminPaymentsModule: React.FC = () => {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
                               <div className="bg-amber-50/80 p-2.5 rounded-lg border border-amber-200 flex items-center justify-between">
                                 <div>
-                                  <span className="text-[10px] text-amber-900 font-bold uppercase block font-sans">👤 Modeller Payout ({p.staff_percent ?? 80}%)</span>
-                                  <strong className="text-sm font-extrabold text-amber-950">{p.staff_payout_amount || `$${(((p.order_total_val || p.amount_raw) * (p.staff_percent ? p.staff_percent / 100 : 0.80))).toFixed(2)}`}</strong>
+                                  <span className="text-[10px] text-amber-900 font-bold uppercase block font-sans">
+                                    {p.assigned_staff_role === 'staff_manager' || p.staff_payout_status === 'salaried'
+                                      ? '👤 Salaried Staff Manager (0%)'
+                                      : `👤 Modeller Payout (${p.staff_percent ?? 80}%)`}
+                                  </span>
+                                  <strong className="text-sm font-extrabold text-amber-950">
+                                    {p.assigned_staff_role === 'staff_manager' || p.staff_payout_status === 'salaried'
+                                      ? '$0.00'
+                                      : (p.staff_payout_amount || `$${(((p.order_total_val || p.amount_raw) * (p.staff_percent ? p.staff_percent / 100 : 0.80))).toFixed(2)}`)}
+                                  </strong>
                                 </div>
                                 <span className={`text-[9px] px-2 py-0.5 rounded font-extrabold uppercase ${
-                                  p.staff_payout_status === 'processed' || p.staff_payout_status === 'settled'
+                                  p.assigned_staff_role === 'staff_manager' || p.staff_payout_status === 'salaried'
+                                    ? 'bg-slate-200 text-slate-700'
+                                    : p.staff_payout_status === 'processed' || p.staff_payout_status === 'settled'
                                     ? 'bg-emerald-100 text-emerald-800'
                                     : 'bg-amber-200 text-amber-900'
                                 }`}>
-                                  {p.staff_payout_status === 'processed' || p.staff_payout_status === 'settled' ? 'Settled' : 'Payout Due'}
+                                  {p.assigned_staff_role === 'staff_manager' || p.staff_payout_status === 'salaried'
+                                    ? 'Salaried (No Cut)'
+                                    : p.staff_payout_status === 'processed' || p.staff_payout_status === 'settled'
+                                    ? 'Settled'
+                                    : 'Payout Due'}
                                 </span>
                               </div>
 

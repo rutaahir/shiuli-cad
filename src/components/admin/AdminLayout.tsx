@@ -36,7 +36,8 @@ import {
   Mail,
   Menu,
   Pencil,
-  Clock
+  Clock,
+  Briefcase
 } from 'lucide-react';
 import { computeOrderDeadlineInfo, isProductionOrder } from '../../utils/orderDeadlineHelper';
 import { useAuth } from '../../context/AuthContext';
@@ -149,7 +150,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
       try {
         const [ordersRes, customReqsRes, fileEditsRes] = await Promise.allSettled([
-          isStaffManager ? Promise.resolve([]) : api.request<any>(`/orders/?search=${encodeURIComponent(q)}`),
+          api.request<any>(`/orders/?search=${encodeURIComponent(q)}`),
           api.getCustomRequests(),
           api.getFileEditRequests(),
         ]);
@@ -276,6 +277,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     reviews: number;
     contactInquiries: number;
     orders: number;
+    myWork: number;
   }>({
     initialized: false,
     payments: 0,
@@ -285,6 +287,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     reviews: 0,
     contactInquiries: 0,
     orders: 0,
+    myWork: 0,
   });
 
   const triggerAdminBellAlert = (
@@ -397,13 +400,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         contactCount = (msgs || []).filter((m: any) => !m.is_read).length;
       } catch {}
 
-      // 6. Master Orders needing attention (new / unassigned) & SLA deadlines at risk/overdue
+      // 6. Master Orders active count & SLA deadlines at risk/overdue
       let ordersCount = 0;
       let deadlinesCount = 0;
       try {
         const ords = await api.request<any>('/orders/');
         const oList = Array.isArray(ords) ? ords : ords?.results || [];
-        ordersCount = oList.filter((o: any) => o.status === 'new' || !o.assigned_staff).length;
+        ordersCount = oList.filter((o: any) => !o.is_deleted && !['completed', 'cancelled'].includes(o.status)).length;
         const now = Date.now();
         deadlinesCount = oList.filter((o: any) => {
           if (!isProductionOrder(o)) return false;
@@ -412,9 +415,29 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         }).length;
       } catch {}
 
+      // 7. Staff Manager Directly Assigned Work
+      let myWorkCount = 0;
+      if (isStaffManager) {
+        try {
+          const myAssigned = await api.getMyAssignedOrders();
+          const myList = Array.isArray(myAssigned) ? myAssigned : [];
+          myWorkCount = myList.filter((o: any) =>
+            ['with_designer', 'in_design', 'revision_requested'].includes(o.status)
+          ).length;
+        } catch {}
+      }
+
       const prev = prevSnapshotRef.current;
       if (prev.initialized) {
-        if (paymentsCount > prev.payments) {
+        if (myWorkCount > prev.myWork) {
+          const diff = myWorkCount - prev.myWork;
+          triggerAdminBellAlert(
+            'New Work Assigned to You',
+            `${diff} new CAD order${diff > 1 ? 's' : ''} / revision assigned directly to your workbench.`,
+            'order',
+            'my-work'
+          );
+        } else if (paymentsCount > prev.payments) {
           const diff = paymentsCount - prev.payments;
           triggerAdminBellAlert(
             'New Payment Received',
@@ -482,6 +505,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         reviews: pendingReviewsCount,
         contactInquiries: contactCount,
         orders: ordersCount,
+        myWork: myWorkCount,
       };
 
       setCounts({
@@ -490,6 +514,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         'file-edits': fileEditsCount,
         'contact-inquiries': contactCount,
         orders: ordersCount,
+        'my-work': myWorkCount,
         deadlines: deadlinesCount,
         payments: paymentsCount,
       });
@@ -548,6 +573,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     { id: 'custom-options', label: 'Custom Design Options', icon: <Sliders className="w-4 h-4" /> },
     { id: 'contact-inquiries', label: 'Contact Inquiries', icon: <Mail className="w-4 h-4" />, badge: getBadgeNumber('contact-inquiries') },
     { id: 'orders', label: 'Master Orders', icon: <ShoppingBag className="w-4 h-4" />, badge: getBadgeNumber('orders') },
+    { id: 'my-work', label: 'My Assigned Work', icon: <Briefcase className="w-4 h-4" />, badge: getBadgeNumber('my-work') },
     { id: 'deadlines', label: 'Work Deadlines & SLA', icon: <Clock className="w-4 h-4" />, badge: getBadgeNumber('deadlines') },
     { id: 'staff', label: 'Staff & Job Limits', icon: <Users className="w-4 h-4" /> },
     { id: 'payments', label: 'Payments & Gateway', icon: <CreditCard className="w-4 h-4" />, badge: getBadgeNumber('payments') },
@@ -558,16 +584,18 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   ];
 
   const STAFF_MANAGER_NAV_IDS: AdminModuleId[] = [
+    'my-work',
     'file-edits',
     'approvals',
     'custom-requests',
     'contact-inquiries',
+    'orders',
     'deadlines',
   ];
 
   const navItems = isStaffManager
     ? allNavItems.filter((item) => STAFF_MANAGER_NAV_IDS.includes(item.id))
-    : allNavItems;
+    : allNavItems.filter((item) => item.id !== 'my-work');
 
   return (
     <div className="h-screen w-screen bg-[#FFFDF9] text-[#17243B] flex flex-col font-sans overflow-hidden admin-portal">

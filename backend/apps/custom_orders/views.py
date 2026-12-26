@@ -16,7 +16,7 @@ from rest_framework.response import Response
 
 logger = logging.getLogger(__name__)
 
-from apps.core.permissions import IsClient, IsStaff, IsAdmin, IsStaffOrAdmin, IsAdminOrStaffManager, is_staff_manager_user
+from apps.core.permissions import IsClient, IsStaff, IsAdmin, IsStaffOrAdmin, IsStaffManager, IsAdminOrStaffManager, is_staff_manager_user
 from apps.accounts.models import User
 from apps.catalog.pricing_service import get_usd_to_inr_rate
 from apps.staff_management.models import PlatformSettings
@@ -320,10 +320,10 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
         })
 
     # STAGE 2 — ADMIN OR STAFF REVIEWS & SENDS OFFICIAL PRICE QUOTE
-    @action(detail=True, methods=['post'], permission_classes=[IsStaffOrAdmin], url_path='quote')
+    @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='quote')
     def send_quote(self, request, pk=None):
-        if is_staff_manager_user(request.user):
-            return Response({"error": "Staff Managers cannot issue quotations."}, status=status.HTTP_403_FORBIDDEN)
+        if not (getattr(request.user, 'role', None) in ['admin', 'staff', 'staff_manager'] or getattr(request.user, 'is_superuser', False)):
+            return Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
         custom_req = self.get_object()
         price = request.data.get('price')
         message_text = request.data.get('message', '')
@@ -370,8 +370,6 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
     # STAGE 3 — TWO-WAY NEGOTIATION (CLIENT OR ADMIN/STAFF COUNTER)
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='negotiate')
     def negotiate(self, request, pk=None):
-        if is_staff_manager_user(request.user):
-            return Response({"error": "Staff Managers cannot negotiate pricing with customers."}, status=status.HTTP_403_FORBIDDEN)
         custom_req = self.get_object()
         counter_price = request.data.get('price')
         message_text = request.data.get('message', '')
@@ -380,7 +378,7 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
         if not message_text and not counter_price:
             return Response({"error": "Message or counter-offer price is required."}, status=status.HTTP_400_BAD_REQUEST)
 
-        sender_type = NegotiationMessage.SenderType.ADMIN if getattr(request.user, 'role', None) in ['admin', 'staff'] else NegotiationMessage.SenderType.CLIENT
+        sender_type = NegotiationMessage.SenderType.ADMIN if (getattr(request.user, 'role', None) in ['admin', 'staff', 'staff_manager'] or getattr(request.user, 'is_superuser', False)) else NegotiationMessage.SenderType.CLIENT
 
         if sender_type == NegotiationMessage.SenderType.ADMIN and adv_pct_raw is not None and str(adv_pct_raw).strip() != '':
             try:
@@ -546,13 +544,11 @@ class CustomRequestViewSet(viewsets.ModelViewSet):
     # STAGE 3 — ACCEPT QUOTE / OFFER (LOCKS AGREED_PRICE)
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='accept-quote')
     def accept_quote(self, request, pk=None):
-        if is_staff_manager_user(request.user):
-            return Response({"error": "Staff Managers cannot accept or finalize customer quotations."}, status=status.HTTP_403_FORBIDDEN)
         custom_req = self.get_object()
         if custom_req.status not in [CustomRequest.Status.QUOTED, CustomRequest.Status.NEGOTIATING]:
             return Response({"error": "Custom request cannot be accepted in its current state."}, status=status.HTTP_400_BAD_REQUEST)
 
-        is_admin = getattr(request.user, 'role', None) in ['admin', 'staff'] or request.user.is_superuser
+        is_admin = getattr(request.user, 'role', None) in ['admin', 'staff', 'staff_manager'] or request.user.is_superuser
         latest_offer = custom_req.messages.filter(offered_price__isnull=False).order_by('-created_at').first()
 
         # Prevent parties from accepting their own offer
@@ -1222,13 +1218,26 @@ class OrderViewSet(viewsets.ModelViewSet):
     def upload_deliverable_file(self, request, pk=None):
         return self.upload_deliverable(request, pk)
 
-    @action(detail=True, methods=['post'], permission_classes=[IsStaffOrAdmin], url_path='gdrive-upload-session')
+    # STAFF MANAGER DIRECTLY ASSIGNED WORKBENCH ORDERS
+    @action(detail=False, methods=['get'], permission_classes=[IsStaffManager], url_path='my-assigned')
+    def my_assigned(self, request):
+        qs = (
+            Order.objects.filter(assigned_staff=request.user, is_deleted=False)
+            .select_related('client', 'assigned_staff', 'product', 'custom_request', 'file_edit_request')
+            .prefetch_related('milestones', 'deliverables', 'revision_requests')
+            .order_by('-created_at')
+        )
+        return Response(StaffOrderSerializer(qs, many=True, context={'request': request}).data)
+
+    @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='gdrive-upload-session')
     def gdrive_upload_session(self, request, pk=None):
         """
         Initiates a direct Google Drive resumable upload session for custom order deliverables.
         Allows staff to directly stream large CAD files (.3dm, .stl, .zip, .mp4, etc.) to Google Drive
         with zero server RAM / buffer consumption.
         """
+        if not (getattr(request.user, 'role', None) in ['staff', 'admin', 'staff_manager'] or getattr(request.user, 'is_superuser', False)):
+            return Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
         order = self.get_object()
         if getattr(order, 'is_deleted', False):
             return Response({"error": "Order not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -1371,20 +1380,40 @@ class OrderViewSet(viewsets.ModelViewSet):
                 original_filename=original_filename or f"ord_{order.id}_v{order.current_version}_{file_type}",
                 file_size_bytes=actual_size if actual_size > 0 else None
             )
+            if file_type == 'render' and order.preview_image:
+                order.preview_image = None
+                order.save(update_fields=['preview_image'])
 
         return Response(StaffOrderSerializer(order, context={'request': request}).data)
 
-    @action(detail=True, methods=['delete'], permission_classes=[IsStaffOrAdmin], url_path=r'deliverables/(?P<del_id>\d+)')
+    @action(detail=True, methods=['delete'], permission_classes=[permissions.IsAuthenticated], url_path=r'deliverables/(?P<del_id>\d+)')
     def delete_deliverable(self, request, pk=None, del_id=None):
+        if not (getattr(request.user, 'role', None) in ['staff', 'admin', 'staff_manager'] or getattr(request.user, 'is_superuser', False)):
+            return Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
         order = self.get_object()
+        if is_staff_manager_user(request.user) and order.assigned_staff != request.user:
+            return Response({"error": "Forbidden. You are not assigned to this order."}, status=status.HTTP_403_FORBIDDEN)
         deliverable = OrderDeliverable.objects.filter(id=del_id, order=order).first()
         if not deliverable:
             return Response({"error": "Deliverable not found."}, status=status.HTTP_404_NOT_FOUND)
+        deleted_type = deliverable.file_type
         deliverable.delete()
+        if deleted_type == 'render':
+            latest_render = (
+                order.deliverables.filter(file_type='render')
+                .exclude(file='')
+                .exclude(file__isnull=True)
+                .order_by('-version', '-uploaded_at', '-id')
+                .first()
+            )
+            order.preview_image = latest_render.file if latest_render else None
+            order.save(update_fields=['preview_image'])
         return Response(StaffOrderSerializer(order, context={'request': request}).data)
 
-    @action(detail=True, methods=['post'], permission_classes=[IsStaffOrAdmin], url_path='upload-deliverable')
+    @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='upload-deliverable')
     def upload_deliverable(self, request, pk=None):
+        if not (getattr(request.user, 'role', None) in ['staff', 'admin', 'staff_manager'] or getattr(request.user, 'is_superuser', False)):
+            return Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
         order = self.get_object()
         if getattr(order, 'is_deleted', False):
             return Response({"error": "Order not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -1652,8 +1681,10 @@ class OrderViewSet(viewsets.ModelViewSet):
             "status": "completed"
         })
 
-    @action(detail=True, methods=['post'], permission_classes=[IsStaff], url_path='submit-for-review')
+    @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated], url_path='submit-for-review')
     def submit_for_review(self, request, pk=None):
+        if not (getattr(request.user, 'role', None) in ['staff', 'admin', 'staff_manager'] or getattr(request.user, 'is_superuser', False)):
+            return Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
         order = self.get_object()
         if getattr(order, 'is_deleted', False):
             return Response({"error": "Order has been deleted."}, status=status.HTTP_404_NOT_FOUND)
@@ -2277,20 +2308,20 @@ class OrderViewSet(viewsets.ModelViewSet):
         # Resolve staff by id or username
         staff_user = None
         if str(staff_id).isdigit():
-            staff_user = User.objects.filter(id=int(staff_id), role=User.Role.STAFF).first()
+            staff_user = User.objects.filter(id=int(staff_id), role__in=[User.Role.STAFF, User.Role.STAFF_MANAGER]).first()
         if not staff_user:
-            staff_user = User.objects.filter(username=str(staff_id), role=User.Role.STAFF).first()
+            staff_user = User.objects.filter(username=str(staff_id), role__in=[User.Role.STAFF, User.Role.STAFF_MANAGER]).first()
 
         if not staff_user:
-            return Response({"error": f"CAD Modeller with ID or username '{staff_id}' not found."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"error": f"CAD Modeller or Staff Manager with ID or username '{staff_id}' not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        # Capacity check
+        # Capacity check (freelance staff only; salaried staff managers have no pool cap)
         profile = getattr(staff_user, 'staff_profile', None)
         max_jobs = profile.max_concurrent_jobs if profile else 2
         active_jobs = Order.objects.filter(assigned_staff=staff_user, status=Order.Status.WITH_DESIGNER).exclude(id=order.id).count()
 
         force = request.data.get('force', False)
-        if active_jobs >= max_jobs and not force:
+        if staff_user.role == User.Role.STAFF and active_jobs >= max_jobs and not force:
             return Response({
                 "error": f"{staff_user.get_full_name() or staff_user.username} is at maximum capacity ({active_jobs}/{max_jobs} active jobs).",
                 "capacity_full": True,
@@ -2301,7 +2332,12 @@ class OrderViewSet(viewsets.ModelViewSet):
         order.assigned_staff = staff_user
         order.status = Order.Status.WITH_DESIGNER
         order.assigned_at = timezone.now()
-        order.save(update_fields=['assigned_staff', 'status', 'assigned_at'])
+        update_fields = ['assigned_staff', 'status', 'assigned_at']
+        if staff_user.role == User.Role.STAFF_MANAGER:
+            order.admin_commission_percentage = Decimal('100.00')
+            order.staff_payout_price = Decimal('0.00')
+            update_fields.extend(['admin_commission_percentage', 'staff_payout_price'])
+        order.save(update_fields=update_fields)
 
         OrderMilestone.objects.create(
             order=order,
@@ -2613,9 +2649,19 @@ class OrderViewSet(viewsets.ModelViewSet):
         except Exception:
             total_price = Decimal('250.00')
 
-        commission_pct = Decimal(str(data.get('admin_commission_percentage', '20.00')))
-        multiplier = max(Decimal('0.00'), (Decimal('100.00') - commission_pct) / Decimal('100.00'))
-        staff_payout_price = round(total_price * multiplier, 2)
+        # 4. Assigned staff check (resolve before finalizing commission/payout)
+        assigned_staff_id = data.get('assigned_staff_id')
+        assigned_staff = None
+        if assigned_staff_id and str(assigned_staff_id).isdigit() and int(assigned_staff_id) > 0:
+            assigned_staff = User.objects.filter(id=int(assigned_staff_id), role__in=[User.Role.STAFF, User.Role.STAFF_MANAGER]).first()
+
+        if assigned_staff and assigned_staff.role == User.Role.STAFF_MANAGER:
+            commission_pct = Decimal('100.00')
+            staff_payout_price = Decimal('0.00')
+        else:
+            commission_pct = Decimal(str(data.get('admin_commission_percentage', '20.00')))
+            multiplier = max(Decimal('0.00'), (Decimal('100.00') - commission_pct) / Decimal('100.00'))
+            staff_payout_price = round(total_price * multiplier, 2)
 
         advance_amount = Decimal(str(data.get('advance_amount', round(total_price * Decimal('0.10'), 2))))
         raw_adv_paid = data.get('advance_paid', True)
@@ -2625,12 +2671,6 @@ class OrderViewSet(viewsets.ModelViewSet):
             advance_paid = bool(raw_adv_paid)
         deadline_hours = int(data.get('deadline_hours', 72))
         due_at = timezone.now() + timedelta(hours=deadline_hours)
-
-        # 4. Assigned staff check
-        assigned_staff_id = data.get('assigned_staff_id')
-        assigned_staff = None
-        if assigned_staff_id and str(assigned_staff_id).isdigit() and int(assigned_staff_id) > 0:
-            assigned_staff = User.objects.filter(id=int(assigned_staff_id), role=User.Role.STAFF).first()
 
         order_status = Order.Status.WITH_DESIGNER if assigned_staff else Order.Status.IN_DESIGN
 
@@ -3031,11 +3071,14 @@ class OrderViewSet(viewsets.ModelViewSet):
                     stage=f"Unassigned to Open Pool by Studio Admin (Previously: {old_staff.username if old_staff else 'None'})"
                 )
             else:
-                staff_user = User.objects.filter(id=int(new_staff_id), role=User.Role.STAFF).first() if str(new_staff_id).isdigit() else None
+                staff_user = User.objects.filter(id=int(new_staff_id), role__in=[User.Role.STAFF, User.Role.STAFF_MANAGER]).first() if str(new_staff_id).isdigit() else None
                 if staff_user and staff_user != order.assigned_staff:
                     order.assigned_staff = staff_user
                     order.assigned_at = timezone.now()
                     order.unassigned_since = None
+                    if staff_user.role == User.Role.STAFF_MANAGER:
+                        order.admin_commission_percentage = Decimal('100.00')
+                        order.staff_payout_price = Decimal('0.00')
                     if order.status in [Order.Status.IN_DESIGN, Order.Status.AWAITING_PAYMENT]:
                         order.status = Order.Status.WITH_DESIGNER
                     OrderMilestone.objects.create(

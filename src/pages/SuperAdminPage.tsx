@@ -17,6 +17,7 @@ import { AdminCreditsModule } from '../components/admin/AdminCreditsModule';
 import { AdminClientsModule } from '../components/admin/AdminClientsModule';
 import { AdminSettingsModule } from '../components/admin/AdminSettingsModule';
 import { AdminStaffManagersModule } from '../components/admin/AdminStaffManagersModule';
+import { StaffManagerAssignedWorkModule } from '../components/admin/StaffManagerAssignedWorkModule';
 
 import { AdminServicesModule } from '../components/admin/AdminServicesModule';
 import { AdminFileEditsModule } from '../components/admin/AdminFileEditsModule';
@@ -31,10 +32,12 @@ interface SuperAdminPageProps {
 }
 
 const STAFF_MANAGER_ALLOWED_MODULES: AdminModuleId[] = [
+  'my-work',
   'file-edits',
   'approvals',
   'custom-requests',
   'contact-inquiries',
+  'orders',
   'deadlines',
 ];
 
@@ -236,14 +239,10 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
       {activeModule === 'custom-requests' && (
         <AdminCustomRequestsModule
           staffList={staffList}
-          onOpenMasterOrder={
-            isStaffManager
-              ? undefined
-              : (orderId) => {
-                  setHighlightedOrderId(orderId);
-                  setActiveModule('orders');
-                }
-          }
+          onOpenMasterOrder={(orderId) => {
+            setHighlightedOrderId(orderId);
+            setActiveModule('orders');
+          }}
         />
       )}
 
@@ -251,7 +250,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
 
       {activeModule === 'contact-inquiries' && <AdminContactModule />}
 
-      {!isStaffManager && activeModule === 'orders' && (
+      {activeModule === 'orders' && (
         <AdminOrdersModule
           staffList={staffList}
           highlightedOrderId={highlightedOrderId}
@@ -259,17 +258,15 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({ onNavigate, init
         />
       )}
 
+      {isStaffManager && activeModule === 'my-work' && <StaffManagerAssignedWorkModule />}
+
       {activeModule === 'deadlines' && (
         <AdminDeadlinesModule
           staffList={staffList}
-          onOpenMasterOrder={
-            isStaffManager
-              ? undefined
-              : (orderId) => {
-                  setHighlightedOrderId(orderId);
-                  setActiveModule('orders');
-                }
-          }
+          onOpenMasterOrder={(orderId) => {
+            setHighlightedOrderId(orderId);
+            setActiveModule('orders');
+          }}
         />
       )}
 

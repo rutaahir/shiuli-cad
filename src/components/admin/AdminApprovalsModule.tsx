@@ -192,6 +192,14 @@ export const AdminApprovalsModule: React.FC = () => {
               : (req.gemstones?.length ? `${req.gemstones.length} Pcs` : (req.is_metal_only ? 'Metal Only' : 'As per brief'));
 
             const rawPrice = parseFloat(ord.total_price || '0');
+            const sortedRenders = [...(ord.deliverables || [])]
+              .filter((d: any) => d.file_type === 'render')
+              .sort((a: any, b: any) =>
+                (b.version || 1) - (a.version || 1) ||
+                new Date(b.uploaded_at || 0).getTime() - new Date(a.uploaded_at || 0).getTime() ||
+                (Number(b.id) || 0) - (Number(a.id) || 0)
+              );
+            const latestRenderUrl = sortedRenders[0]?.file_url || sortedRenders[0]?.file || '';
 
             items.push({
               id: `ORD-${ord.id}`,
@@ -202,7 +210,7 @@ export const AdminApprovalsModule: React.FC = () => {
               designerAvatar: staff.profile_photo || (staff as any).avatar || '',
               category: orderCat,
               uploadedDate: ord.assigned_at ? new Date(ord.assigned_at).toISOString().split('T')[0] : 'Recently',
-              thumbnail: ord.preview_image || req.sketches?.[0]?.image_url || req.sketches?.[0]?.image || 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&q=80&w=600',
+              thumbnail: latestRenderUrl || ord.preview_image || req.sketches?.[0]?.image_url || req.sketches?.[0]?.image || 'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&q=80&w=600',
               status: isRevision ? 'revision' : isPendingReview ? 'pending' : isApproved ? 'approved' : 'rejected',
               fileFormats: ['3DM', 'STL', 'Render'],
               suggestedPrice: rawPrice > 0 ? (rawPrice > 500 ? rawPrice / getLiveUsdToInrRate() : rawPrice) : 250,
@@ -1049,7 +1057,13 @@ export const AdminApprovalsModule: React.FC = () => {
 
           {/* Central High-Res Image or Video Display + Multi-Render Gallery & WhatsApp Share */}
           {(() => {
-            const renderDels = ((inspectingItem as any).deliverables || []).filter((d: any) => d.file_type === 'render');
+            const renderDels = [...((inspectingItem as any).deliverables || [])]
+              .filter((d: any) => d.file_type === 'render')
+              .sort((a: any, b: any) =>
+                (b.version || 1) - (a.version || 1) ||
+                new Date(b.uploaded_at || 0).getTime() - new Date(a.uploaded_at || 0).getTime() ||
+                (Number(b.id) || 0) - (Number(a.id) || 0)
+              );
             const renderUrls: { id?: any; url: string; name: string }[] = renderDels
               .map((d: any, idx: number) => ({
                 id: d.id,

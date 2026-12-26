@@ -418,19 +418,20 @@ class CustomRequestSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         request = self.context.get('request')
         user = getattr(request, 'user', None) if request else None
+        if instance.assigned_staff and getattr(instance.assigned_staff, 'role', None) == 'staff_manager':
+            data['admin_commission_percentage'] = '100.00'
+            data['staff_payout_price'] = '0.00'
+            data['staff_payout_price_usd'] = 0.0
         if is_staff_manager_user(user):
-            for f in ['contact_phone', 'contact_email', 'budget_range']:
+            for f in ['contact_phone', 'contact_email']:
                 if f in data:
                     data[f] = ''
-            for f in [
-                'estimated_price_shown', 'estimated_price_shown_usd', 'estimated_price_shown_inr',
-                'agreed_price', 'agreed_price_usd', 'agreed_price_inr',
-                'reference_product_price', 'advance_payment_percentage',
-                'effective_advance_percentage', 'admin_commission_percentage',
-            ]:
-                if f in data:
-                    data[f] = None
-            data['messages'] = []
+            if 'admin_commission_percentage' in data:
+                data['admin_commission_percentage'] = None
+            if isinstance(data.get('messages'), list):
+                for m in data['messages']:
+                    if isinstance(m, dict) and m.get('message'):
+                        m['message'] = mask_contact_text(m['message'])
             for tf in ['description', 'special_instructions', 'admin_call_notes']:
                 if data.get(tf):
                     data[tf] = mask_contact_text(data[tf])
@@ -445,27 +446,23 @@ class CustomRequestSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         request = self.context.get('request')
         user = getattr(request, 'user', None) if request else None
+        if instance.assigned_staff and getattr(instance.assigned_staff, 'role', None) == 'staff_manager':
+            data['admin_commission_percentage'] = '100.00'
+            data['staff_payout_price'] = '0.00'
+            data['staff_payout_price_usd'] = 0.0
         if is_staff_manager_user(user):
-            for f in ['contact_phone', 'contact_email', 'budget_range']:
+            for f in ['contact_phone', 'contact_email']:
                 if f in data:
                     data[f] = ''
-            for f in [
-                'estimated_price_shown', 'estimated_price_shown_usd', 'estimated_price_shown_inr',
-                'agreed_price', 'agreed_price_usd', 'agreed_price_inr',
-                'reference_product_price', 'advance_payment_percentage',
-                'effective_advance_percentage', 'admin_commission_percentage',
-            ]:
-                if f in data:
-                    data[f] = None
-            data['messages'] = []
+            if 'admin_commission_percentage' in data:
+                data['admin_commission_percentage'] = None
+            if isinstance(data.get('messages'), list):
+                for m in data['messages']:
+                    if isinstance(m, dict) and m.get('message'):
+                        m['message'] = mask_contact_text(m['message'])
             for tf in ['description', 'special_instructions', 'admin_call_notes']:
                 if data.get(tf):
                     data[tf] = mask_contact_text(data[tf])
-            if isinstance(data.get('order'), dict):
-                for pf in ['total_price', 'total_price_usd']:
-                    if pf in data['order']:
-                        data['order'][pf] = None
-                data['order']['payment_stages'] = []
         return data
 
     def get_category_name(self, obj):
@@ -955,27 +952,23 @@ class OrderCustomRequestSummarySerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         request = self.context.get('request')
         user = getattr(request, 'user', None) if request else None
+        if instance.assigned_staff and getattr(instance.assigned_staff, 'role', None) == 'staff_manager':
+            data['admin_commission_percentage'] = '100.00'
+            data['staff_payout_price'] = '0.00'
+            data['staff_payout_price_usd'] = 0.0
         if is_staff_manager_user(user):
-            for f in ['contact_phone', 'contact_email', 'budget_range']:
+            for f in ['contact_phone', 'contact_email']:
                 if f in data:
                     data[f] = ''
-            for f in [
-                'estimated_price_shown', 'estimated_price_shown_usd', 'estimated_price_shown_inr',
-                'agreed_price', 'agreed_price_usd', 'agreed_price_inr',
-                'reference_product_price', 'advance_payment_percentage',
-                'effective_advance_percentage', 'admin_commission_percentage',
-            ]:
-                if f in data:
-                    data[f] = None
-            data['messages'] = []
+            if 'admin_commission_percentage' in data:
+                data['admin_commission_percentage'] = None
+            if isinstance(data.get('messages'), list):
+                for m in data['messages']:
+                    if isinstance(m, dict) and m.get('message'):
+                        m['message'] = mask_contact_text(m['message'])
             for tf in ['description', 'special_instructions', 'admin_call_notes']:
                 if data.get(tf):
                     data[tf] = mask_contact_text(data[tf])
-            if isinstance(data.get('order'), dict):
-                for pf in ['total_price', 'total_price_usd']:
-                    if pf in data['order']:
-                        data['order'][pf] = None
-                data['order']['payment_stages'] = []
         return data
 
     def get_category_name(self, obj):
@@ -1365,6 +1358,25 @@ class StaffFileEditRequestSerializer(serializers.ModelSerializer):
 
 
 # STAFF-SAFE ORDER SERIALIZER (Shows Staff Payout Price = Total Price - Admin Commission)
+def resolve_order_preview_image(obj, request=None):
+    """Return the latest render deliverable URL (newest version/upload), falling back to obj.preview_image."""
+    latest_render = (
+        obj.deliverables.filter(file_type='render')
+        .order_by('-version', '-uploaded_at', '-id')
+        .first()
+    )
+    if latest_render:
+        if latest_render.file:
+            return request.build_absolute_uri(latest_render.file.url) if request else latest_render.file.url
+        if latest_render.drive_file_id:
+            url = OrderDeliverableSerializer(latest_render, context={'request': request}).get_file_url(latest_render)
+            if url:
+                return url
+    if obj.preview_image:
+        return request.build_absolute_uri(obj.preview_image.url) if request else obj.preview_image.url
+    return None
+
+
 class StaffOrderSerializer(serializers.ModelSerializer):
     custom_request = StaffCustomRequestSerializer(read_only=True)
     file_edit_request = StaffFileEditRequestSerializer(read_only=True)
@@ -1396,10 +1408,7 @@ class StaffOrderSerializer(serializers.ModelSerializer):
         return obj.order_type == Order.OrderType.FILE_EDIT or bool(obj.file_edit_request_id or getattr(obj, 'file_edit_source', None))
 
     def get_preview_image(self, obj):
-        request = self.context.get('request')
-        if obj.preview_image:
-            return request.build_absolute_uri(obj.preview_image.url) if request else obj.preview_image.url
-        return None
+        return resolve_order_preview_image(obj, self.context.get('request'))
 
     def get_staff_payout_price(self, obj):
         curr = getattr(obj, 'currency', 'INR') or 'INR'
@@ -1420,6 +1429,20 @@ class StaffOrderSerializer(serializers.ModelSerializer):
 
     def get_payout_price(self, obj):
         return self.get_staff_payout_price(obj)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None) if request else None
+        if instance.assigned_staff and getattr(instance.assigned_staff, 'role', None) == 'staff_manager':
+            data['admin_commission_percentage'] = '100.00'
+            data['staff_payout_price'] = '0.00'
+            data['staff_payout_price_usd'] = 0.0
+        if is_staff_manager_user(user):
+            for pf in ['staff_payout_price', 'staff_payout_price_usd', 'payout_price', 'admin_commission_percentage']:
+                if pf in data:
+                    data[pf] = None
+        return data
 
 
 # FULL ADMIN ORDER SERIALIZER
@@ -1487,6 +1510,8 @@ class AdminOrderSerializer(serializers.ModelSerializer):
         return self._convert_to_usd(obj.total_price, obj)
 
     def get_staff_payout_price_usd(self, obj):
+        if obj.assigned_staff and getattr(obj.assigned_staff, 'role', None) == 'staff_manager':
+            return 0.0
         if obj.staff_payout_price is not None:
             return self._convert_to_usd(obj.staff_payout_price, obj)
         if obj.total_price is not None:
@@ -1511,16 +1536,15 @@ class AdminOrderSerializer(serializers.ModelSerializer):
         return obj.order_type == Order.OrderType.FILE_EDIT or bool(obj.file_edit_request_id or getattr(obj, 'file_edit_source', None))
 
     def get_admin_commission_amount(self, obj):
+        if obj.assigned_staff and getattr(obj.assigned_staff, 'role', None) == 'staff_manager':
+            return round(float(obj.total_price or 0), 2)
         if obj.total_price is not None:
             pct = float(obj.admin_commission_percentage if obj.admin_commission_percentage is not None else 20.00)
             return round(float(obj.total_price) * (pct / 100.0), 2)
         return 0.0
 
     def get_preview_image(self, obj):
-        request = self.context.get('request')
-        if obj.preview_image:
-            return request.build_absolute_uri(obj.preview_image.url) if request else obj.preview_image.url
-        return None
+        return resolve_order_preview_image(obj, self.context.get('request'))
 
     def get_paid_amount(self, obj):
         stages = obj.payment_stages.all()
@@ -1566,6 +1590,10 @@ class AdminOrderSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         request = self.context.get('request')
         user = getattr(request, 'user', None) if request else None
+        if instance.assigned_staff and getattr(instance.assigned_staff, 'role', None) == 'staff_manager':
+            data['admin_commission_percentage'] = '100.00'
+            data['staff_payout_price'] = '0.00'
+            data['staff_payout_price_usd'] = 0.0
         if is_staff_manager_user(user):
             if isinstance(data.get('client'), dict):
                 data['client'] = {
@@ -1579,14 +1607,11 @@ class AdminOrderSerializer(serializers.ModelSerializer):
                     'role': 'client',
                 }
             for pf in [
-                'total_price', 'total_price_usd', 'staff_payout_price', 'staff_payout_price_usd',
+                'staff_payout_price', 'staff_payout_price_usd',
                 'admin_commission_percentage', 'admin_commission_amount', 'admin_commission_amount_usd',
-                'advance_amount', 'advance_amount_usd', 'paid_amount', 'paid_amount_usd',
-                'remaining_amount', 'remaining_amount_usd',
             ]:
                 if pf in data:
                     data[pf] = None
-            data['payment_stages'] = []
             if data.get('admin_call_notes'):
                 data['admin_call_notes'] = mask_contact_text(data['admin_call_notes'])
             if isinstance(data.get('file_edit_request'), dict):
@@ -1641,9 +1666,7 @@ class ClientOrderSerializer(serializers.ModelSerializer):
     def get_preview_image(self, obj):
         # Preview image becomes visible once review is ready, submitted for QC, or in revision review
         if obj.status in [Order.Status.PREVIEW_READY, Order.Status.REVISION_REQUESTED, Order.Status.PENDING_REVIEW, Order.Status.PENDING_FINAL_PAYMENT, Order.Status.COMPLETED] or obj.quality_approved:
-            request = self.context.get('request')
-            if obj.preview_image:
-                return request.build_absolute_uri(obj.preview_image.url) if request else obj.preview_image.url
+            return resolve_order_preview_image(obj, self.context.get('request'))
         return None
 
     def get_is_fully_paid(self, obj):

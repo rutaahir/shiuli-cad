@@ -750,6 +750,10 @@ class ApiClient {
     });
   }
 
+  async getMyAssignedOrders() {
+    return await this.request<any[]>('/orders/my-assigned/');
+  }
+
   async createWhatsAppShareLink(orderId: number | string, deliverableIds: number[]) {
     this.ensureAdminToken();
     return await this.request<{ share_token: string; count: number }>(`/orders/${orderId}/whatsapp-share-link/`, {

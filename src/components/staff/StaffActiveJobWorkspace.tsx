@@ -52,7 +52,7 @@ export const StaffActiveJobWorkspace: React.FC<StaffActiveJobWorkspaceProps> = (
   onUpdateMilestone,
   onCompleteJob,
 }) => {
-  const effectiveOrderId = job.id;
+  const effectiveOrderId = String((job as any).rawId || job.id).replace(/^(ORD-|JOB-)/i, '');
 
   // Live order state fetched from backend GET /api/orders/{id}/
   const [orderData, setOrderData] = useState<any | null>(null);
